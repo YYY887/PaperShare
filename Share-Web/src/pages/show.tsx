@@ -742,7 +742,7 @@ export default function ShowPage() {
           >
             <div className="relative overflow-hidden rounded-3xl bg-zinc-950 p-5 text-zinc-100 shadow-[0_24px_70px_-15px_rgba(14,165,233,0.22)] sm:p-6 dark:bg-zinc-900">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="inline-flex items-center gap-1 rounded-full bg-white/[0.07] p-1">
+                <div className="relative z-0 inline-flex items-center gap-1 rounded-full bg-white/[0.1] p-1">
                   {(
                     [
                       { id: "mcp", label: "MCP 配置" },
@@ -756,7 +756,7 @@ export default function ShowPage() {
                         type="button"
                         onClick={() => setMcpTab(tab.id)}
                         className={`relative rounded-full px-3.5 py-1 text-xs font-medium transition-colors ${
-                          active ? "text-zinc-950" : "text-zinc-400 hover:text-white"
+                          active ? "text-zinc-950" : "text-zinc-300 hover:text-white"
                         }`}
                       >
                         {active && (
@@ -767,10 +767,10 @@ export default function ShowPage() {
                               stiffness: 380,
                               damping: 30,
                             }}
-                            className="absolute inset-0 -z-10 rounded-full bg-white"
+                            className="absolute inset-0 z-0 rounded-full bg-white shadow-sm"
                           />
                         )}
-                        {tab.label}
+                        <span className="relative z-10">{tab.label}</span>
                       </button>
                     );
                   })}
