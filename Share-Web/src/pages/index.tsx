@@ -28,6 +28,11 @@ import {
   BookOpen,
   BookMarked,
   FolderOpen,
+  Upload,
+  ChevronLeft,
+  ChevronRight,
+  Flame,
+  X,
 } from "lucide-react";
 
 import DefaultLayout from "@/layouts/default";
@@ -87,6 +92,8 @@ export default function IndexPage() {
   const [searchSuggestions, setSearchSuggestions] = useState<FileItem[]>([]);
   const [searchSuggestLoading, setSearchSuggestLoading] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
+  const [slideIndex, setSlideIndex] = useState(0);
+  const [carouselPaused, setCarouselPaused] = useState(false);
 
   useEffect(() => {
     fetchCategories();
@@ -263,80 +270,222 @@ export default function IndexPage() {
     }
   };
 
-  const stats = useMemo(
-    () => ({
-      total: files.length,
-      downloads: files.reduce((s, f) => s + f.download_count, 0),
-    }),
-    [files],
+  const featuredFiles = useMemo(() => {
+    if (!files.length) return [];
+    return [...files]
+      .sort((a, b) => (b.download_count || 0) - (a.download_count || 0))
+      .slice(0, 5);
+  }, [files]);
+
+  useEffect(() => {
+    setSlideIndex(0);
+  }, [featuredFiles.length]);
+
+  useEffect(() => {
+    if (featuredFiles.length <= 1 || carouselPaused) return;
+    const timer = window.setInterval(() => {
+      setSlideIndex((prev) => (prev + 1) % featuredFiles.length);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, [featuredFiles.length, carouselPaused]);
+
+  const activeSlide = featuredFiles[slideIndex] || null;
+
+  const quickActions = (
+    <div className="flex items-center gap-2">
+      <Button
+        size="sm"
+        variant="primary"
+        onPress={() => navigate(user ? "/upload" : "/login")}
+      >
+        <Upload className="h-3.5 w-3.5" strokeWidth={2} />
+        <span>上传资料</span>
+      </Button>
+      {user && (
+        <Button
+          aria-label={signedToday ? "今日已签到" : "每日签到"}
+          className="relative"
+          isDisabled={signedToday === true || signing}
+          size="sm"
+          variant="outline"
+          onPress={handleSignIn}
+        >
+          {signedToday ? (
+            <CalendarCheck className="h-3.5 w-3.5 text-emerald-500" strokeWidth={2} />
+          ) : (
+            <CalendarPlus className="h-3.5 w-3.5" strokeWidth={2} />
+          )}
+          <span className="hidden sm:inline">
+            {signedToday ? "已签到" : "签到"}
+          </span>
+          {signedToday === false && (
+            <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-500" />
+          )}
+        </Button>
+      )}
+      {announcements.length > 0 && (
+        <Button
+          aria-label="查看公告"
+          className="relative"
+          size="sm"
+          variant="outline"
+          onPress={() => setAnnouncementOpen(true)}
+        >
+          <Megaphone className="h-3.5 w-3.5" strokeWidth={2} />
+          <span className="hidden sm:inline">
+            公告{announcements.length > 1 ? `(${announcements.length})` : ""}
+          </span>
+          <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-rose-500" />
+        </Button>
+      )}
+    </div>
   );
 
   return (
     <DefaultLayout>
-      <div className="space-y-8">
-        {/* Hero */}
-        <motion.section
-          animate={{ opacity: 1, y: 0 }}
-          className="flex items-start justify-between gap-4"
-          initial={{ opacity: 0, y: 12 }}
-          transition={{ duration: 0.4 }}
-        >
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-default-50/60 px-2.5 py-1 text-[11px] font-medium text-default-600 dark:bg-default-100/30">
-              <Sparkles className="h-3 w-3" strokeWidth={2.5} />
-              <span>资料共享平台</span>
-            </div>
-            <h1 className="text-3xl font-semibold tracking-tight text-foreground tracking-balanced md:text-4xl">
-              分享知识，<span className="text-default-400">共同成长</span>
-            </h1>
-            <p className="max-w-xl text-sm text-default-500">
-              上传与发现优质学习资料，加入社区共建。已有 {stats.total} 份资料，{" "}
-              <span className="tabular-nums">{stats.downloads}</span> 次下载。
-            </p>
-          </div>
+      <div className="space-y-6">
+        {/* 顶部热门资料轮播滑块（无资料时不显示） */}
+        {loading || activeSlide ? (
+          <motion.section
+            animate={{ opacity: 1, y: 0 }}
+            className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[var(--shadow-sm)] sm:p-5"
+            initial={{ opacity: 0, y: 12 }}
+            transition={{ duration: 0.35 }}
+            onMouseEnter={() => setCarouselPaused(true)}
+            onMouseLeave={() => setCarouselPaused(false)}
+          >
+            <div className="pointer-events-none absolute -right-14 -top-14 h-44 w-44 rounded-full bg-primary/10 blur-3xl" />
 
-          {(user || announcements.length > 0) && (
-            <div className="flex shrink-0 items-center gap-2">
-              {user && (
-                <Button
-                  aria-label={signedToday ? "今日已签到" : "每日签到"}
-                  className="relative"
-                  isDisabled={signedToday === true || signing}
-                  size="sm"
-                  variant={signedToday ? "outline" : "primary"}
-                  onPress={handleSignIn}
-                >
-                  {signedToday ? (
-                    <CalendarCheck className="h-4 w-4" strokeWidth={2} />
-                  ) : (
-                    <CalendarPlus className="h-4 w-4" strokeWidth={2} />
-                  )}
-                  <span className="hidden sm:inline">
-                    {signedToday ? "已签到" : "签到"}
+            {/* 顶部栏：轮播标签 + 快捷操作 */}
+            <div className="relative mb-3.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary">
+                <Flame className="h-3.5 w-3.5" strokeWidth={2.2} />
+                <span>精选资料轮播</span>
+                {featuredFiles.length > 0 && (
+                  <span className="ml-1 tabular-nums text-primary/70">
+                    {slideIndex + 1}/{featuredFiles.length}
                   </span>
-                  {signedToday === false && (
-                    <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-500" />
-                  )}
-                </Button>
-              )}
-              {announcements.length > 0 && (
-                <Button
-                  aria-label="查看公告"
-                  className="relative"
-                  size="sm"
-                  variant="outline"
-                  onPress={() => setAnnouncementOpen(true)}
-                >
-                  <Megaphone className="h-4 w-4" strokeWidth={2} />
-                  <span className="hidden sm:inline">
-                    公告{announcements.length > 1 ? `(${announcements.length})` : ""}
-                  </span>
-                  <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-rose-500" />
-                </Button>
-              )}
+                )}
+              </div>
+              {quickActions}
             </div>
-          )}
-        </motion.section>
+
+            {/* 轮播主体 */}
+            {loading ? (
+              <div className="flex items-center gap-4 rounded-xl border border-[var(--border)] bg-default-50/50 p-4 dark:bg-default-100/10">
+                <Skeleton className="h-12 w-12 shrink-0 rounded-xl" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-4 w-1/2 rounded" />
+                  <Skeleton className="h-3 w-3/4 rounded" />
+                </div>
+              </div>
+            ) : activeSlide ? (
+              <div className="relative flex items-center gap-2">
+                {featuredFiles.length > 1 && (
+                  <button
+                    aria-label="上一条资料"
+                    className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-background/80 text-default-500 transition-colors hover:border-primary/40 hover:text-foreground sm:flex"
+                    type="button"
+                    onClick={() =>
+                      setSlideIndex(
+                        (prev) => (prev - 1 + featuredFiles.length) % featuredFiles.length,
+                      )
+                    }
+                  >
+                    <ChevronLeft className="h-4 w-4" strokeWidth={2} />
+                  </button>
+                )}
+
+                <div className="min-w-0 flex-1 overflow-hidden">
+                  <AnimatePresence mode="wait">
+                    <motion.button
+                      key={activeSlide.id}
+                      animate={{ opacity: 1, x: 0 }}
+                      className="group flex w-full cursor-pointer flex-col justify-between gap-3 rounded-xl border border-[var(--border)] bg-default-50/60 p-4 text-left transition-colors hover:border-primary/30 hover:bg-default-50 dark:bg-default-100/10 dark:hover:bg-default-100/20 sm:flex-row sm:items-center"
+                      exit={{ opacity: 0, x: -16 }}
+                      initial={{ opacity: 0, x: 16 }}
+                      transition={{ duration: 0.25 }}
+                      type="button"
+                      onClick={() => navigate(`/file/${activeSlide.id}`)}
+                    >
+                      <div className="flex min-w-0 items-start gap-3.5">
+                        <FileIcon
+                          className="shrink-0"
+                          fileName={activeSlide.name}
+                          fileType={activeSlide.file_type}
+                          size={44}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="truncate text-sm font-semibold text-foreground transition-colors group-hover:text-primary sm:text-base">
+                              {getDisplayFileName(activeSlide.name, activeSlide.file_type)}
+                            </h2>
+                            {activeSlide.category && (
+                              <span className="shrink-0 rounded-md bg-default-100 px-1.5 py-0.5 text-[10px] font-medium text-default-600 dark:bg-default-100/20">
+                                {activeSlide.category}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 line-clamp-1 text-xs text-default-500">
+                            {activeSlide.description || "点击查看资料详情与首页 PDF 在线预览"}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-3 text-xs text-default-500 sm:pl-4">
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-background/80 px-2 py-1 tabular-nums">
+                          <Download className="h-3.5 w-3.5 text-primary" strokeWidth={2} />
+                          {activeSlide.download_count}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-background/80 px-2 py-1 tabular-nums">
+                          <Heart className="h-3.5 w-3.5 text-rose-500" strokeWidth={2} />
+                          {activeSlide.like_count}
+                        </span>
+                        <span className="hidden rounded-lg bg-background/80 px-2 py-1 text-[11px] tabular-nums md:inline">
+                          {formatFileSize(activeSlide.file_size)}
+                        </span>
+                      </div>
+                    </motion.button>
+                  </AnimatePresence>
+                </div>
+
+                {featuredFiles.length > 1 && (
+                  <button
+                    aria-label="下一条资料"
+                    className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-background/80 text-default-500 transition-colors hover:border-primary/40 hover:text-foreground sm:flex"
+                    type="button"
+                    onClick={() =>
+                      setSlideIndex((prev) => (prev + 1) % featuredFiles.length)
+                    }
+                  >
+                    <ChevronRight className="h-4 w-4" strokeWidth={2} />
+                  </button>
+                )}
+              </div>
+            ) : null}
+
+            {/* 轮播指示点 */}
+            {featuredFiles.length > 1 && (
+              <div className="mt-3 flex items-center justify-center gap-1.5">
+                {featuredFiles.map((item, idx) => (
+                  <button
+                    key={item.id}
+                    aria-label={`切换到第 ${idx + 1} 条资料`}
+                    className={`h-1.5 rounded-full transition-all ${
+                      idx === slideIndex
+                        ? "w-5 bg-primary"
+                        : "w-1.5 bg-default-300 hover:bg-default-400 dark:bg-default-200/30"
+                    }`}
+                    type="button"
+                    onClick={() => setSlideIndex(idx)}
+                  />
+                ))}
+              </div>
+            )}
+          </motion.section>
+        ) : (
+          <div className="flex justify-end">{quickActions}</div>
+        )}
 
         <Modal isOpen={announcementOpen} onOpenChange={setAnnouncementOpen}>
           <Modal.Backdrop>
@@ -417,7 +566,7 @@ export default function IndexPage() {
         </Modal>
 
         {/* 搜索栏 */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-[var(--shadow-sm)]">
           <TextField className="flex-1" fullWidth>
             <div className="relative">
               <Search
@@ -426,8 +575,8 @@ export default function IndexPage() {
               />
               <Input
                 aria-label="搜索资料"
-                className="pl-10"
-                placeholder="搜索资料名称或描述..."
+                className="border-none bg-transparent pl-10 pr-8 shadow-none focus:ring-0"
+                placeholder="搜索课程名、试卷、复习资料关键词..."
                 type="search"
                 value={searchQuery}
                 onBlur={() => window.setTimeout(() => setSearchFocused(false), 160)}
@@ -445,6 +594,20 @@ export default function IndexPage() {
                   }
                 }}
               />
+              {searchQuery && (
+                <button
+                  aria-label="清空搜索"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-default-400 transition-colors hover:bg-default-100 hover:text-foreground"
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    clearSearchSuggestions();
+                    fetchFiles();
+                  }}
+                >
+                  <X className="h-3.5 w-3.5" strokeWidth={2} />
+                </button>
+              )}
               {searchFocused && searchQuery.trim() && (
                 <div className="absolute left-0 right-0 top-[calc(100%+0.5rem)] z-30 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-lg)] backdrop-blur-xl">
                   <div className="flex items-center gap-1.5 border-b border-[var(--border)] px-3 py-2 text-[11px] font-medium text-default-500">
@@ -509,9 +672,9 @@ export default function IndexPage() {
         {/* 分类（手机横向滚动 / 桌面侧边栏） */}
         <div className="flex gap-6">
           {/* 桌面侧边栏 - sticky */}
-          <aside className="hidden w-44 shrink-0 md:block">
-            <div className="sticky top-20">
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-default-400">
+          <aside className="hidden w-48 shrink-0 md:block">
+            <div className="sticky top-20 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 shadow-[var(--shadow-sm)]">
+              <p className="mb-2 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-default-400">
                 科目分类
               </p>
               <nav className="flex flex-col gap-0.5">
@@ -663,10 +826,10 @@ function SidebarItem({
 }) {
   return (
     <button
-      className={`w-full rounded-lg px-3 py-2 text-left text-[13px] transition-colors ${
+      className={`w-full rounded-xl px-3 py-2 text-left text-[13px] transition-all ${
         active
-          ? "bg-foreground/[0.06] font-medium text-foreground dark:bg-foreground/10"
-          : "text-default-600 hover:bg-default-50 dark:hover:bg-default-100/20"
+          ? "bg-primary/10 font-semibold text-primary shadow-xs"
+          : "text-default-600 hover:bg-default-100/70 hover:text-foreground dark:hover:bg-default-100/20"
       }`}
       onClick={onClick}
       type="button"
@@ -716,34 +879,46 @@ function FileCard({
   isLiked?: boolean;
   onClick: () => void;
 }) {
+  const displayExt = (file.name.split(".").pop() || "").toUpperCase();
+  const isDocOrPdf = ["PDF", "DOC", "DOCX"].includes(displayExt);
+
   return (
     <button
-      className="surface spotlight group block w-full cursor-pointer overflow-hidden rounded-xl p-3 text-left transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[var(--shadow-md)] sm:p-4"
+      className="surface spotlight group relative block w-full cursor-pointer overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3.5 text-left transition-all duration-300 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-[var(--shadow-md)] sm:p-4"
       onClick={onClick}
       type="button"
     >
-      <div className="mb-2.5 flex items-start gap-2.5">
+      <div className="mb-3 flex items-start gap-3">
         <FileIcon
-          className="flex-shrink-0"
+          className="flex-shrink-0 transition-transform duration-300 group-hover:scale-105"
           fileName={file.name}
           fileType={file.file_type}
-          size={36}
+          size={38}
         />
         <div className="min-w-0 flex-1">
-          <h3 className="line-clamp-2 break-all text-[13px] font-semibold leading-tight text-foreground transition-colors group-hover:text-primary sm:text-[14px]">
+          <h3 className="line-clamp-2 break-all text-[13px] font-semibold leading-snug text-foreground transition-colors group-hover:text-primary sm:text-[14px]">
             {getDisplayFileName(file.name, file.file_type)}
           </h3>
-          <p className="mt-1 truncate text-[10px] text-default-500">
-            {file.category}
-          </p>
+          <div className="mt-1.5 flex items-center gap-1.5">
+            {file.category && (
+              <span className="truncate rounded-md bg-default-100 px-1.5 py-0.5 text-[10px] font-medium text-default-600 dark:bg-default-100/20">
+                {file.category}
+              </span>
+            )}
+            {isDocOrPdf && (
+              <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                {displayExt}
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
-      <p className="mb-3 line-clamp-2 min-h-[2.25rem] text-[12px] text-default-600">
-        {file.description || "暂无描述"}
+      <p className="mb-3.5 line-clamp-2 min-h-[2.25rem] text-[12px] leading-relaxed text-default-500">
+        {file.description || "点击查看资料详情与首页预览"}
       </p>
 
-      <div className="mb-2.5 flex items-center gap-1.5">
+      <div className="mb-3 flex items-center gap-1.5">
         <Avatar className="h-5 w-5" size="sm">
           <Avatar.Image
             alt={file.uploader_name}
@@ -751,16 +926,16 @@ function FileCard({
           />
           <Avatar.Fallback>{file.uploader_name.slice(0, 1)}</Avatar.Fallback>
         </Avatar>
-        <span className="truncate text-[11px] text-default-600">
+        <span className="truncate text-[11px] font-medium text-default-600">
           {file.uploader_name}
         </span>
-        <span className="ml-auto whitespace-nowrap text-[10px] tabular-nums text-default-400">
+        <span className="ml-auto whitespace-nowrap rounded bg-default-100/70 px-1.5 py-0.5 text-[10px] tabular-nums text-default-500 dark:bg-default-100/15">
           {formatFileSize(file.file_size)}
         </span>
       </div>
 
       <div className="flex items-center justify-between border-t border-[var(--border)] pt-2.5 text-[11px] text-default-500">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1">
             <Download className="h-3 w-3" strokeWidth={2} />
             <span className="tabular-nums">{file.download_count}</span>
@@ -777,7 +952,7 @@ function FileCard({
             <span className="tabular-nums">{file.comment_count}</span>
           </span>
         </div>
-        <span className="text-[10px]">{formatDate(file.created_at)}</span>
+        <span className="text-[10px] text-default-400">{formatDate(file.created_at)}</span>
       </div>
     </button>
   );

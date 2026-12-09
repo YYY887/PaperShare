@@ -206,9 +206,13 @@ STATIC_DIR = Path(__file__).parent / "static"
 WEB_DIR = STATIC_DIR / "web"
 ADMIN_DIR = STATIC_DIR / "admin"
 
-# 挂载上传文件等静态资源
+# 挂载上传文件等静态资源（本地存储模式挂载 LOCAL_STORAGE_DIR，否则挂载 static/assets）
+from app.core.qiniu_client import qiniu_client
 ASSETS_DIR = STATIC_DIR / "assets"
-if ASSETS_DIR.exists():
+if qiniu_client.is_local and qiniu_client.local_dir and qiniu_client.local_dir.exists():
+    app.mount("/uploads", StaticFiles(directory=qiniu_client.local_dir), name="uploads")
+    print(f"✓ 本地存储目录已挂载: {qiniu_client.local_dir}")
+elif ASSETS_DIR.exists():
     app.mount("/uploads", StaticFiles(directory=ASSETS_DIR), name="uploads")
     print(f"✓ 静态资源目录已挂载: {ASSETS_DIR}")
 

@@ -142,7 +142,18 @@ CONTENT_REVIEW_PROMPT = """你是学习资料共享平台的资料审核助手�
 
 
 async def download_file_content(file_url: str) -> Optional[bytes]:
-    """下载文件内容"""
+    """下载文件内容（本地存储模式直接从磁盘读取）。"""
+    from urllib.parse import unquote, urlparse
+    from .qiniu_client import qiniu_client
+
+    if qiniu_client.is_local and file_url:
+        parsed_path = urlparse(file_url).path if "://" in file_url else file_url.split("?", 1)[0]
+        if parsed_path.startswith("/uploads/"):
+            local_key = unquote(parsed_path[len("/uploads/"):])
+            data = qiniu_client.read_local_file(local_key)
+            if data is not None:
+                return data
+
     try:
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",

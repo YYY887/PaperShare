@@ -13,6 +13,11 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
     
+    # 存储策略: qiniu（七牛云）或 local（本地磁盘）
+    STORAGE_TYPE: str = "qiniu"
+    LOCAL_STORAGE_DIR: str = "static/uploads"
+    PUBLIC_BASE_URL: str = ""  # 可选，本地存储对外访问基础 URL（留空则返回相对路径 /uploads/...）
+
     # 七牛云
     QINIU_ACCESS_KEY: str = ""
     QINIU_SECRET_KEY: str = ""
@@ -31,8 +36,8 @@ class Settings(BaseSettings):
     # OPENAI_API_KEY=sk-xxx
     # OPENAI_MODEL=gpt-4o-mini
     OPENAI_API_KEY: str = ""
-    OPENAI_BASE_URL: str = "https://api.siliconflow.cn/v1"
-    OPENAI_MODEL: str = "Qwen/Qwen2.5-7B-Instruct"
+    OPENAI_BASE_URL: str = "https://api.deepseek.com/v1"
+    OPENAI_MODEL: str = "deepseek-chat"
 
     # 旧版硅基流动配置，保留兼容；未配置 OPENAI_* 时自动使用这里
     SILICONFLOW_API_KEY: str = ""

@@ -1,33 +1,42 @@
 from qiniu import Auth, put_data, BucketManager
-from .config import settings
+from .config import settings, BASE_DIR
 from pathlib import Path
 from urllib.parse import quote
 import uuid
 
+
 class QiniuClient:
+    """统一存储客户端：支持七牛云 (qiniu) 与本地磁盘 (local) 两种存储策略。"""
+
     def __init__(self):
-        # 检查配置是否存在
+        self.storage_type = (settings.STORAGE_TYPE or "qiniu").strip().lower()
+        self.auth = None
+        self.bucket = None
+        self.domain = None
+        self.local_dir = None
+
+        if self.storage_type == "local":
+            raw_dir = Path(settings.LOCAL_STORAGE_DIR or "static/uploads")
+            self.local_dir = raw_dir if raw_dir.is_absolute() else (BASE_DIR / raw_dir)
+            self.local_dir = self.local_dir.resolve()
+            self.local_dir.mkdir(parents=True, exist_ok=True)
+            print(f"✓ 本地存储客户端初始化成功: dir={self.local_dir}")
+            return
+
+        # 检查七牛云配置是否存在
         if not settings.QINIU_ACCESS_KEY or not settings.QINIU_SECRET_KEY:
             print("警告: 七牛云配置未设置，文件上传功能将不可用")
-            self.auth = None
-            self.bucket = None
-            self.domain = None
             return
-        
-        # 去除可能的空格和换行符
+
         access_key = str(settings.QINIU_ACCESS_KEY).strip()
         secret_key = str(settings.QINIU_SECRET_KEY).strip()
-        
-        # 验证 key 格式
+
         if len(access_key) < 10 or len(secret_key) < 10:
-            print(f"警告: 七牛云密钥格式可能不正确")
+            print("警告: 七牛云密钥格式可能不正确")
             print(f"  Access Key 长度: {len(access_key)}")
             print(f"  Secret Key 长度: {len(secret_key)}")
-            self.auth = None
-            self.bucket = None
-            self.domain = None
             return
-        
+
         try:
             self.auth = Auth(access_key, secret_key)
             self.bucket = settings.QINIU_BUCKET_NAME
@@ -38,8 +47,6 @@ class QiniuClient:
                 print(f"警告: 七牛云客户端已初始化 (bucket={self.bucket})，但未能获取到绑定域名")
         except ValueError as e:
             print(f"✗ 错误: 七牛云密钥无效 - {e}")
-            print(f"  请检查 .env 文件中的 QINIU_ACCESS_KEY 和 QINIU_SECRET_KEY")
-            print(f"  Access Key: {access_key[:10]}...")
             self.auth = None
             self.bucket = None
             self.domain = None
@@ -48,7 +55,47 @@ class QiniuClient:
             self.auth = None
             self.bucket = None
             self.domain = None
-    
+
+    @property
+    def is_local(self) -> bool:
+        return self.storage_type == "local"
+
+    def _safe_key(self, filename: str) -> str:
+        clean_name = Path((filename or "").replace("\\", "/")).name.strip()
+        if not clean_name or clean_name in (".", ".."):
+            return uuid.uuid4().hex
+        return clean_name
+
+    def _resolve_local_path(self, key: str) -> Path:
+        if not self.local_dir:
+            raise Exception("本地存储未初始化")
+        safe_name = Path((key or "").replace("\\", "/")).name
+        target = (self.local_dir / safe_name).resolve()
+        if target.parent != self.local_dir:
+            raise ValueError("非法文件路径")
+        return target
+
+    def _build_local_url(self, key: str, attname: str | None = None) -> str:
+        base = (getattr(settings, "PUBLIC_BASE_URL", "") or "").strip().rstrip("/")
+        encoded_key = quote(key, safe="/")
+        if attname:
+            path = f"/api/files/local-download/{quote(key, safe='')}?attname={quote(attname)}"
+        else:
+            path = f"/uploads/{encoded_key}"
+        return f"{base}{path}" if base else path
+
+    def read_local_file(self, key: str) -> bytes | None:
+        """本地存储模式下直接读取文件字节。"""
+        if not self.is_local:
+            return None
+        try:
+            target = self._resolve_local_path(key)
+            if target.exists() and target.is_file():
+                return target.read_bytes()
+        except Exception:
+            return None
+        return None
+
     def _normalize_domain(self, domain: str) -> str:
         domain = (domain or "").strip().rstrip("/")
         if not domain:
@@ -68,7 +115,6 @@ class QiniuClient:
             bucket_manager = BucketManager(self.auth)
             domains, info = bucket_manager.list_domains(self.bucket)
             if info.status_code == 200 and isinstance(domains, list) and domains:
-                # 优先选择非七牛测试域名，其次取第一个
                 custom_domains = [d for d in domains if not d.endswith((".bkt.clouddn.com", ".qiniudn.com", ".clouddn.com"))]
                 chosen = custom_domains[0] if custom_domains else domains[0]
                 return self._normalize_domain(chosen)
@@ -84,23 +130,37 @@ class QiniuClient:
         return self.domain
 
     def get_upload_token(self, key: str = None, expires: int = 3600) -> str:
-        """获取上传凭证"""
+        """获取上传凭证（仅七牛云模式）。"""
         if not self.auth:
             raise Exception("七牛云未正确配置")
         return self.auth.upload_token(self.bucket, key, expires)
-    
+
     def upload_file(self, file_data: bytes, filename: str) -> dict:
-        """上传文件到七牛云"""
+        """上传文件（按 STORAGE_TYPE 自动路由到本地磁盘或七牛云，均使用原文件名）。"""
+        key = self._safe_key(filename)
+
+        if self.is_local:
+            try:
+                target = self._resolve_local_path(key)
+                target.write_bytes(file_data)
+                return {
+                    "success": True,
+                    "key": key,
+                    "url": self._build_local_url(key),
+                    "original_name": filename,
+                }
+            except Exception as e:
+                return {"success": False, "error": f"本地文件保存失败: {e}"}
+
         if not self.auth:
             return {"success": False, "error": "七牛云未正确配置"}
-        
-        # 使用原文件名作为七牛云存储 key（去除路径前缀，空文件名时回退到 UUID）
-        clean_name = Path((filename or "").replace("\\", "/")).name.strip()
-        key = clean_name if clean_name else uuid.uuid4().hex
-        
-        token = self.get_upload_token(key)
-        ret, info = put_data(token, key, file_data)
-        
+
+        try:
+            token = self.get_upload_token(key)
+            ret, info = put_data(token, key, file_data)
+        except Exception as e:
+            return {"success": False, "error": f"七牛云上传异常（可检查网络/AK配置或改用 STORAGE_TYPE=local）: {e}"}
+
         if info.status_code == 200:
             domain = self._ensure_domain()
             encoded_key = quote(key, safe="/")
@@ -108,34 +168,43 @@ class QiniuClient:
                 "success": True,
                 "key": key,
                 "url": f"{domain}/{encoded_key}",
-                "original_name": filename
+                "original_name": filename,
             }
         return {"success": False, "error": str(info)}
-    
+
     def delete_file(self, key: str) -> bool:
-        """删除文件"""
+        """删除文件。"""
+        if self.is_local:
+            try:
+                target = self._resolve_local_path(key)
+                if target.exists() and target.is_file():
+                    target.unlink()
+                return True
+            except Exception:
+                return False
+
         if not self.auth:
             return False
         bucket_manager = BucketManager(self.auth)
         ret, info = bucket_manager.delete(self.bucket, key)
         return info.status_code == 200
-    
+
     def get_file_url(
         self, key: str, expires: int = 300, attname: str | None = None
     ) -> str:
-        """获取私有文件下载链接（默认 5 分钟过期）。
+        """获取文件访问/下载链接。"""
+        if self.is_local:
+            return self._build_local_url(key, attname=attname)
 
-        attname: 可选，用于自定义下载文件名（七牛 fop attname 参数）。
-        """
         if not self.auth:
             raise Exception("七牛云未正确配置")
         domain = self._ensure_domain()
         encoded_key = quote(key, safe="/")
         base_url = f"{domain}/{encoded_key}"
         if attname:
-            # attname 需要 URL-safe，七牛官方推荐 base64-urlsafe；这里用 percent-encode 兼容性更好
             base_url = f"{base_url}?attname={quote(attname)}"
 
         return self.auth.private_download_url(base_url, expires)
+
 
 qiniu_client = QiniuClient()

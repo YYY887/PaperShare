@@ -1155,16 +1155,21 @@ async def preview_file_first_page(
         )
 
     # 拉取原文件
-    download_url = qiniu_client.get_file_url(file.qiniu_key)
-    try:
-        import httpx
+    if qiniu_client.is_local:
+        content = qiniu_client.read_local_file(file.qiniu_key)
+        if content is None:
+            raise HTTPException(status_code=404, detail="本地文件不存在")
+    else:
+        download_url = qiniu_client.get_file_url(file.qiniu_key)
+        try:
+            import httpx
 
-        async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.get(download_url)
-            resp.raise_for_status()
-            content = resp.content
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"无法读取文件: {e}")
+            async with httpx.AsyncClient(timeout=30) as client:
+                resp = await client.get(download_url)
+                resp.raise_for_status()
+                content = resp.content
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"无法读取文件: {e}")
 
     name = file.name or ""
     file_type = (file.file_type or "").lower()
@@ -1335,3 +1340,29 @@ async def preview_file_first_page(
         print(f"[preview] file_id={file_id} ext={ext} err={e}")
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"生成预览失败: {e}")
+
+
+@router.get("/local-download/{file_key:path}")
+async def download_local_file(file_key: str, attname: Optional[str] = None):
+    """本地存储模式下载接口，支持通过 attname 指定下载文件名。"""
+    if not qiniu_client.is_local:
+        raise HTTPException(status_code=404, detail="当前未启用本地存储模式")
+
+    from urllib.parse import quote
+    try:
+        target = qiniu_client._resolve_local_path(file_key)
+    except Exception:
+        raise HTTPException(status_code=400, detail="非法文件路径")
+
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="文件不存在")
+
+    download_name = (attname or target.name).strip() or target.name
+    encoded_name = quote(download_name)
+    return StreamingResponse(
+        target.open("rb"),
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_name}",
+        },
+    )
