@@ -47,20 +47,24 @@ const MCP_SNIPPET = `{
 
 const SKILL_SNIPPET = `---
 name: papershare
-description: 通过 PaperShare MCP 检索校园学习资料与个人额度（所有操作须先完成 24 小时授权）。
+description: 通过 PaperShare MCP 检索学习资料与个人额度。所有操作须先完成 24 小时一次性授权。
 ---
 
-连接地址：https://share.qianqiu.dev/mcp（Streamable HTTP）
+# PaperShare MCP Skill
 
-【强制前置步骤：所有操作前必须先授权】
-1. 若当前会话尚未获得有效的 24 小时授权凭证：
-   - 先调用 request_user_auth 获取专用授权链接（/mcp-auth?code=...）；
-   - 将链接发给用户在浏览器打开并点击「确认授权 (24h)」；
-   - 用户确认后调用 check_auth_status(code) 领取 24 小时凭证（mcp_token）。
-2. 凭 mcp_token 调用以下工具：
-   - list_categories / search_materials / get_material_detail / get_platform_stats / get_my_profile
+MCP Endpoint: \`https://share.qianqiu.dev/mcp\`
 
-输出要求：清晰列出资料标题、分类、简介、大小、下载/点赞数，并附上详情页链接（https://share.qianqiu.dev/file/{id}）。`;
+## 授权规则（所有操作前置必选）
+
+1. 调用 \`request_user_auth()\`：由服务端自动生成一次性授权码（\`PS-XXXXXX\`，10 分钟内有效，禁止自行编造）及 \`auth_url\`。
+2. 将 \`auth_url\` 发给用户在浏览器打开并点击「确认授权 (24h)」。
+3. 调用 \`check_auth_status(code)\` 领取 24 小时 \`mcp_token\`（领取后 \`code\` 立即失效）。
+4. 后续调用以下工具均须传入 \`mcp_token\`：
+   - \`list_categories\`
+   - \`search_materials\`
+   - \`get_material_detail\`
+   - \`get_platform_stats\`
+   - \`get_my_profile\``;
 
 const MCP_TOOLS = [
   "list_categories",
