@@ -54,10 +54,12 @@ def cmd_stop():
         print(f"[INFO] 已停止 (PID: {pid})")
         return
     # PID 文件丢了但端口可能还被占用，尝试通过端口杀
+    from app.core.config import settings
+    port = settings.PORT
     try:
         import subprocess
         result = subprocess.run(
-            ["fuser", "8020/tcp"],
+            ["fuser", f"{port}/tcp"],
             capture_output=True, text=True
         )
         pids = result.stdout.strip().split()
@@ -73,7 +75,7 @@ def cmd_stop():
         # fuser 不可用，尝试 lsof
         try:
             result = subprocess.run(
-                ["lsof", "-ti", ":8020"],
+                ["lsof", "-ti", f":{port}"],
                 capture_output=True, text=True
             )
             pids = result.stdout.strip().split()
@@ -275,4 +277,5 @@ async def serve_web(request: Request, full_path: str = ""):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("main:app", host="0.0.0.0", port=8020)
+    from app.core.config import settings
+    uvicorn.run("main:app", host="0.0.0.0", port=settings.PORT)

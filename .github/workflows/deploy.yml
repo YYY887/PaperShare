@@ -157,7 +157,9 @@ jobs:
               .venv/bin/python main.py --restart
             fi
             sleep 4
-            curl -fsS --noproxy '*' http://127.0.0.1:8020/health
+            APP_PORT=$(grep -E '^PORT=' .env 2>/dev/null | tail -n 1 | cut -d= -f2 | tr -d '[:space:]')
+            APP_PORT="${APP_PORT:-8020}"
+            curl -fsS --noproxy '*' "http://127.0.0.1:${APP_PORT}/health"
 
       - name: 记录部署版本状态
         if: always()

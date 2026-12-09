@@ -5,6 +5,9 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parents[2]
 
 class Settings(BaseSettings):
+    # 服务端口
+    PORT: int = 8020
+
     # 数据库
     DATABASE_URL: str = "mysql+aiomysql://root:password@localhost:3306/papershare"
     
