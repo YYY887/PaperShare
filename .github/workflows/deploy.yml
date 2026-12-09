@@ -147,7 +147,9 @@ jobs:
             cd "$DEPLOY_DIR"
             tar -xzf "papershare-${{ needs.prepare.outputs.version }}.tar.gz"
             cd papershare-backend
-            if [ -x ".venv/bin/pip" ]; then
+            if command -v uv >/dev/null 2>&1; then
+              uv sync --frozen || uv sync
+            elif [ -x ".venv/bin/pip" ]; then
               .venv/bin/pip install -r requirements.txt -q
             fi
             if [ -f "manage.sh" ]; then

@@ -86,7 +86,7 @@ PaperShare/
 
 ### 1. 环境前置要求
 
-- **Python** `>= 3.10`
+- **Python** `>= 3.10` + **[uv](https://docs.astral.sh/uv/)**（后端依赖与虚拟环境管理）
 - **Node.js** `>= 20`（用于构建或调试前端）
 - **MySQL** `>= 8.0`（提前创建空库，例如 `CREATE DATABASE share DEFAULT CHARSET utf8mb4;`）
 - **LibreOffice**（可选，服务端安装 `soffice` 可提升 Word 首页转 PDF 还原度）
@@ -112,13 +112,15 @@ cp papershare-backend/.env.example papershare-backend/.env
 
 > 如需通过 SQL 手动初始化或重置管理员，也可直接执行 [`papershare-backend/scripts/init_admin.sql`](papershare-backend/scripts/init_admin.sql)（默认账号 `mytx` / `mytx666`）。
 
-### 3. 启动后端服务
+### 3. 启动后端服务（`uv` 管理）
 
 ```bash
 cd papershare-backend
-pip install -r requirements.txt
-python main.py
+uv sync
+uv run main.py
 ```
+
+> 也支持守护进程命令：`uv run main.py --start` / `--stop` / `--restart` / `--status` / `--log`；如需从七牛云存储桶增量同步历史资料，可执行 `uv run scripts/sync_qiniu_to_db.py`。
 
 服务默认监听 `http://localhost:8020`：
 
