@@ -157,7 +157,7 @@ jobs:
               .venv/bin/python main.py --restart
             fi
             sleep 4
-            curl -fsS http://127.0.0.1:8020/health
+            curl -fsS --noproxy '*' http://127.0.0.1:8020/health
 
       - name: 记录部署版本状态
         if: always()
