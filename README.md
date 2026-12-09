@@ -183,3 +183,15 @@ flowchart LR
 - **开启自动部署到服务器**：在 GitHub 仓库 `Settings -> Secrets and variables -> Actions` 中配置：
   - **Variables**：`ENABLE_AUTO_DEPLOY=true`、`DEPLOY_PATH`（默认 `/opt/papershare`）
   - **Secrets**：`DEPLOY_HOST`、`DEPLOY_USER`、`DEPLOY_SSH_KEY`（可选 `DEPLOY_PORT`，默认 `22`）
+
+---
+
+## Star History
+
+<a href="https://www.star-history.com/#YYY887/PaperShare&Date">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=YYY887/PaperShare&type=Date&theme=dark" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=YYY887/PaperShare&type=Date" />
+   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=YYY887/PaperShare&type=Date" />
+ </picture>
+</a>
