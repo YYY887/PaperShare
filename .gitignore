@@ -1,0 +1,40 @@
+# 小程序端不上传 Git
+papershare/
+
+# 打包输出目录
+release/
+
+# 环境变量与本地密钥
+.env
+.env.*
+!.env.example
+!Share-Web/.env.production
+papershare-backend/.env
+
+# Python 虚拟环境与缓存
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.uv-cache/
+*.egg-info/
+papershare-backend/papershare.pid
+papershare-backend/papershare.log
+papershare-backend/nohup.out
+papershare-backend/version.json
+papershare-backend/static/previews/
+
+# 前端打包挂载产物（由 CI/CD 构建生成）
+papershare-backend/static/web/
+papershare-backend/static/admin/
+
+# Node 依赖与构建产物
+**/node_modules/
+**/dist/
+
+# 系统与编辑器文件
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

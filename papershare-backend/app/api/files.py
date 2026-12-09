@@ -1,0 +1,1337 @@
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File as FastAPIFile, Form, BackgroundTasks
+from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, delete, func
+from datetime import datetime
+from typing import Optional
+import re
+import os
+from app.core import get_db, qiniu_client
+from app.core.ai_reviewer import review_file as ai_review_file
+from app.core.email import (
+    send_email,
+    generate_rejection_email_html,
+    generate_approval_email_html,
+)
+from app.models import User, File, PointRecord, DownloadRecord, SystemConfig, Like
+from app.schemas import FileResponse, FileReview
+from app.api.deps import get_current_user, get_admin_user, get_current_user_with_ban_check
+
+router = APIRouter()
+
+
+async def send_rejection_email(user_email: str, filename: str, reject_reason: str):
+    """
+    发送审核拒绝邮件的后台任务
+    
+    Args:
+        user_email: 用户邮箱
+        filename: 被拒绝的文件名
+        reject_reason: 拒绝原因
+    """
+    try:
+        html_content = generate_rejection_email_html(filename, reject_reason)
+        await send_email(
+            to_email=user_email,
+            subject="千秋盒 - 文件审核通知",
+            html_content=html_content
+        )
+        print(f"审核拒绝邮件已发送至: {user_email}")
+    except Exception as e:
+        print(f"发送审核拒绝邮件失败: {e}")
+
+
+async def send_approval_email(user_email: str, username: str, filename: str, reward_points: int = 0):
+    """发送资料审核通过邮件的后台任务"""
+    try:
+        html_content = generate_approval_email_html(username, filename, reward_points)
+        await send_email(
+            to_email=user_email,
+            subject="千秋盒 - 资料审核通过",
+            html_content=html_content
+        )
+        print(f"审核通过邮件已发送至: {user_email}")
+    except Exception as e:
+        print(f"发送审核通过邮件失败: {e}")
+
+
+def normalize_filename(filename: str) -> str:
+    """
+    标准化文件名，去除 (1), (2), （1）, （2） 等后缀
+    例如: "文件(1).pdf" -> "文件.pdf"
+         "文件（2）.pdf" -> "文件.pdf"
+         "文件 (3).pdf" -> "文件.pdf"
+    """
+    # 获取文件名和扩展名
+    name, ext = os.path.splitext(filename)
+    
+    # 去除末尾的 (数字) 或 （数字） 模式，包括前面可能的空格
+    # 匹配: 空格?(数字) 或 空格?（数字）
+    pattern = r'\s*[\(（]\d+[\)）]$'
+    normalized_name = re.sub(pattern, '', name)
+    
+    return normalized_name + ext
+
+async def get_config_value(db: AsyncSession, key: str, default: int) -> int:
+    """获取系统配置值"""
+    result = await db.execute(select(SystemConfig).where(SystemConfig.key == key))
+    config = result.scalar_one_or_none()
+    return int(config.value) if config else default
+
+
+async def process_ai_review(file_id: int, filename: str, description: str, category: str, file_type: str, file_size: int, file_url: str, enable_ai_summary: bool = True, force_regenerate_desc: bool = False):
+    """后台任务：AI 审核文件（会下载并读取文件内容）
+    
+    Args:
+        force_regenerate_desc: 是否强制重新生成描述（即使已有描述）
+    """
+    from app.core.database import async_session_maker
+    
+    try:
+        approved, reason, summary = await ai_review_file(filename, description, category, file_type, file_size, file_url)
+        
+        async with async_session_maker() as db:
+            result = await db.execute(select(File).where(File.id == file_id))
+            file = result.scalar_one_or_none()
+            
+            if file and file.status == "pending":
+                # 记录AI审核信息
+                file.reviewed_by_ai = True
+                file.ai_reason = reason
+                
+                # 如果启用了AI摘要，且有摘要，根据条件填充描述
+                # force_regenerate_desc=True 时强制覆盖现有描述
+                if enable_ai_summary and summary:
+                    if force_regenerate_desc or not file.description:
+                        file.description = summary
+                
+                if approved is True:
+                    file.status = "approved"
+                    file.reject_reason = None
+                    # 给上传者奖励积分
+                    upload_reward = await get_config_value(db, "upload_reward", 5)
+                    uploader_result = await db.execute(select(User).where(User.id == file.uploader_id))
+                    uploader = uploader_result.scalar_one()
+                    uploader.points += upload_reward
+                    
+                    point_record = PointRecord(
+                        user_id=uploader.id,
+                        points=upload_reward,
+                        balance=uploader.points,
+                        type="upload",
+                        description=f"上传审核通过(AI): {file.name}",
+                        related_file_id=file.id
+                    )
+                    db.add(point_record)
+                    await send_approval_email(uploader.email, uploader.username, file.name, upload_reward)
+                elif approved is False:
+                    # AI判断不合格，保持pending状态，等待人工复核
+                    file.status = "pending"
+                    file.reject_reason = reason  # 存储AI建议的拒绝原因，供管理员参考
+                # approved 为 None 时保持 pending 状态，等待人工审核
+                
+                file.reviewed_at = datetime.utcnow()
+                await db.commit()
+                print(f"AI审核完成: {filename} -> {file.status}, 原因: {reason}, 摘要: {summary}")
+    except Exception as e:
+        print(f"AI审核异常: {e}")
+
+@router.post("/upload", response_model=FileResponse)
+async def upload_file(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = FastAPIFile(...),
+    name: str = Form(...),
+    description: Optional[str] = Form(None),
+    category_id: Optional[int] = Form(None),
+    ai_summary: Optional[str] = Form("1"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_with_ban_check)
+):
+    """上传文件"""
+    # 允许的文件扩展名（仅限 PDF 和 Word）
+    ALLOWED_EXTENSIONS = {'pdf', 'doc', 'docx'}
+    
+    # 检查文件扩展名
+    filename = file.filename or name
+    file_ext = filename.split('.')[-1].lower() if '.' in filename else ''
+    
+    if file_ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400, 
+            detail=f"不支持的文件类型：.{file_ext}。仅支持上传 PDF 和 Word（.pdf、.doc、.docx）文件"
+        )
+    
+    # 检查每天上传限制（每个用户每天最多5个文件）
+    from datetime import date, datetime as dt
+    today = date.today()
+    today_start = dt.combine(today, dt.min.time())
+    
+    today_upload_count = await db.scalar(
+        select(func.count(File.id)).where(
+            File.uploader_id == current_user.id,
+            File.created_at >= today_start
+        )
+    )
+    
+    if today_upload_count >= 5:
+        raise HTTPException(status_code=429, detail="每天最多只能上传5个文件，请明天再试")
+    
+    # 检查文件名是否重复（包括带有(1)、(2)等后缀的变体）
+    normalized_name = normalize_filename(name)
+    
+    # 查询所有文件，检查标准化后的文件名是否已存在
+    existing_files = await db.execute(select(File.name))
+    all_filenames = [f[0] for f in existing_files.fetchall()]
+    
+    for existing_name in all_filenames:
+        if normalize_filename(existing_name) == normalized_name:
+            raise HTTPException(status_code=400, detail="已经存在该文件不可重复分享")
+    
+    content = await file.read()
+    file_size = len(content)
+    
+    # 从配置获取最大文件大小限制
+    max_file_size_mb = await get_config_value(db, "max_file_size", 50)
+    max_file_size = max_file_size_mb * 1024 * 1024
+    if file_size > max_file_size:
+        raise HTTPException(status_code=400, detail=f"文件大小不能超过{max_file_size_mb}MB，当前文件大小为{file_size / (1024*1024):.2f}MB")
+    
+    result = qiniu_client.upload_file(content, file.filename)
+    if not result["success"]:
+        raise HTTPException(status_code=500, detail=f"文件上传失败: {result.get('error')}")
+    
+    # 验证分类ID是否有效
+    if category_id:
+        from app.models import Category
+        cat_result = await db.execute(select(Category).where(Category.id == category_id))
+        cat = cat_result.scalar_one_or_none()
+        if not cat:
+            raise HTTPException(status_code=400, detail="分类不存在")
+    
+    new_file = File(
+        name=name,
+        description=description,
+        category_id=category_id,
+        qiniu_key=result["key"],
+        file_url=result["url"],
+        file_size=file_size,
+        file_type=file.content_type,
+        uploader_id=current_user.id,
+        status="pending"
+    )
+    db.add(new_file)
+    await db.commit()
+    await db.refresh(new_file)
+    
+    # 添加后台任务：AI 自动审核（传入文件URL以便读取内容）
+    # ai_summary 参数控制是否生成摘要
+    enable_ai_summary = ai_summary == "1"
+    
+    # 获取分类名称用于AI审核
+    category_name = ""
+    if category_id:
+        cat_result = await db.execute(select(Category).where(Category.id == category_id))
+        cat = cat_result.scalar_one_or_none()
+        if cat:
+            category_name = cat.name
+    
+    background_tasks.add_task(
+        process_ai_review,
+        new_file.id,
+        name,
+        description or "",
+        category_name,
+        file.content_type or "",
+        file_size,
+        result["url"],
+        enable_ai_summary
+    )
+    
+    return FileResponse.model_validate(new_file, from_attributes=True)
+
+@router.get("/my", response_model=list[FileResponse])
+async def list_my_files(
+    skip: int = 0,
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """获取我上传的文件列表"""
+    from app.models import Category
+    
+    result = await db.execute(
+        select(File).where(File.uploader_id == current_user.id)
+        .order_by(File.id.desc()).offset(skip).limit(limit)
+    )
+    files = result.scalars().all()
+    
+    # 获取所有分类的映射
+    cat_result = await db.execute(select(Category))
+    categories = cat_result.scalars().all()
+    cat_map = {cat.id: cat.name for cat in categories}
+    
+    # 构建响应，包含分类名称
+    response_list = []
+    for f in files:
+        file_data = {
+            'id': f.id,
+            'name': f.name,
+            'description': f.description,
+            'category_id': f.category_id,
+            'category': cat_map.get(f.category_id) if f.category_id else None,
+            'icon': f.icon or '📄',
+            'file_size': f.file_size or 0,
+            'file_type': f.file_type,
+            'uploader_id': f.uploader_id,
+            'status': f.status,
+            'reject_reason': f.reject_reason,
+            'download_count': f.download_count or 0,
+            'like_count': f.like_count or 0,
+            'comment_count': f.comment_count or 0,
+            'created_at': f.created_at if f.created_at and str(f.created_at) != '0000-00-00 00:00:00' else datetime.utcnow(),
+            'reviewed_by_ai': f.reviewed_by_ai or False,
+            'ai_reason': f.ai_reason
+        }
+        response_list.append(file_data)
+    
+    return response_list
+
+@router.get("/downloads")
+async def list_my_downloads(
+    skip: int = 0,
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """获取我的下载记录"""
+    from app.models import Category
+    
+    result = await db.execute(
+        select(DownloadRecord, File)
+        .join(File, DownloadRecord.file_id == File.id)
+        .where(DownloadRecord.user_id == current_user.id)
+        .order_by(DownloadRecord.created_at.desc())
+        .offset(skip).limit(limit)
+    )
+    records = result.all()
+    
+    # 获取所有分类的映射
+    cat_result = await db.execute(select(Category))
+    categories = cat_result.scalars().all()
+    cat_map = {cat.id: cat.name for cat in categories}
+    
+    return [{
+        "id": r.DownloadRecord.id,
+        "file_id": r.File.id,
+        "file_name": r.File.name,
+        "file_type": r.File.file_type,
+        "category": cat_map.get(r.File.category_id) if r.File.category_id else None,
+        "points_cost": r.DownloadRecord.points_cost,
+        "created_at": r.DownloadRecord.created_at
+    } for r in records]
+
+@router.get("/", response_model=list[FileResponse])
+async def list_files(
+    category_id: Optional[int] = None,
+    category: Optional[str] = None,  # 兼容旧参数名（分类名称）
+    search: Optional[str] = None,
+    status: str = "approved",
+    skip: int = 0,
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db)
+):
+    """获取文件列表"""
+    from app.models import Category
+    
+    query = select(File).where(File.status == status)
+    
+    # 如果提供了分类名称，查找对应的 ID
+    if category and not category_id:
+        cat_result = await db.execute(select(Category).where(Category.name == category))
+        cat = cat_result.scalar_one_or_none()
+        if cat:
+            category_id = cat.id
+    
+    if category_id:
+        query = query.where(File.category_id == category_id)
+    
+    # 搜索：在文件名和描述中匹配
+    if search and search.strip():
+        keyword = f"%{search.strip()}%"
+        query = query.where(
+            (File.name.ilike(keyword)) | (File.description.ilike(keyword))
+        )
+    
+    query = query.order_by(File.id.desc()).offset(skip).limit(limit)
+    
+    result = await db.execute(query)
+    files = result.scalars().all()
+    
+    # 获取所有分类的映射
+    cat_result = await db.execute(select(Category))
+    categories = cat_result.scalars().all()
+    cat_map = {cat.id: cat.name for cat in categories}
+    
+    # 获取所有上传者信息
+    uploader_ids = list(set([f.uploader_id for f in files]))
+    uploader_result = await db.execute(select(User).where(User.id.in_(uploader_ids)))
+    uploaders = uploader_result.scalars().all()
+    uploader_map = {u.id: {'username': u.username, 'avatar': u.avatar or ''} for u in uploaders}
+    
+    # 构建响应；不返回 file_url 等敏感字段
+    response_list = []
+    for f in files:
+        uploader_info = uploader_map.get(f.uploader_id, {'username': '未知用户', 'avatar': ''})
+        file_data = {
+            'id': f.id,
+            'name': f.name,
+            'description': f.description,
+            'category_id': f.category_id,
+            'category': cat_map.get(f.category_id) if f.category_id else None,
+            'icon': f.icon or '📄',
+            'file_size': f.file_size or 0,
+            'file_type': f.file_type,
+            'uploader_id': f.uploader_id,
+            'uploader_name': uploader_info['username'],
+            'uploader_avatar': uploader_info['avatar'],
+            'status': f.status,
+            'reject_reason': f.reject_reason,
+            'download_count': f.download_count or 0,
+            'like_count': f.like_count or 0,
+            'comment_count': f.comment_count or 0,
+            'created_at': f.created_at if f.created_at and str(f.created_at) != '0000-00-00 00:00:00' else datetime.utcnow(),
+            'reviewed_by_ai': f.reviewed_by_ai or False,
+            'ai_reason': f.ai_reason,
+        }
+        response_list.append(file_data)
+    
+    return response_list
+
+@router.get("/pending", response_model=list[FileResponse])
+async def list_pending_files(
+    skip: int = 0,
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(get_admin_user)
+):
+    """管理员获取待审核文件列表"""
+    from app.models import Category
+    
+    result = await db.execute(
+        select(File).where(File.status == "pending")
+        .order_by(File.id.desc()).offset(skip).limit(limit)
+    )
+    files = result.scalars().all()
+    
+    # 获取所有分类的映射
+    cat_result = await db.execute(select(Category))
+    categories = cat_result.scalars().all()
+    cat_map = {cat.id: cat.name for cat in categories}
+    
+    # 构建响应，包含分类名称
+    response_list = []
+    for f in files:
+        file_data = {
+            'id': f.id,
+            'name': f.name,
+            'description': f.description,
+            'category_id': f.category_id,
+            'category': cat_map.get(f.category_id) if f.category_id else None,
+            'icon': f.icon or '📄',
+            'file_size': f.file_size or 0,
+            'file_type': f.file_type,
+            'uploader_id': f.uploader_id,
+            'status': f.status,
+            'reject_reason': f.reject_reason,
+            'download_count': f.download_count or 0,
+            'like_count': f.like_count or 0,
+            'comment_count': f.comment_count or 0,
+            'created_at': f.created_at if f.created_at and str(f.created_at) != '0000-00-00 00:00:00' else datetime.utcnow(),
+            'reviewed_by_ai': f.reviewed_by_ai or False,
+            'ai_reason': f.ai_reason
+        }
+        response_list.append(file_data)
+    
+    return response_list
+
+@router.post("/{file_id}/review")
+async def review_file(
+    file_id: int,
+    review: FileReview,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(get_admin_user)
+):
+    """管理员审核文件"""
+    result = await db.execute(select(File).where(File.id == file_id))
+    file = result.scalar_one_or_none()
+    
+    if not file:
+        raise HTTPException(status_code=404, detail="文件不存在")
+    
+    if file.status != "pending":
+        raise HTTPException(status_code=400, detail="该文件已审核")
+    
+    file.status = review.status
+    file.reject_reason = review.reject_reason if review.status == "rejected" else None
+    file.reviewed_by = admin.id
+    file.reviewed_at = datetime.utcnow()
+    
+    # 审核通过，给上传者奖励积分
+    if review.status == "approved":
+        upload_reward = await get_config_value(db, "upload_reward", 5)
+        uploader_result = await db.execute(select(User).where(User.id == file.uploader_id))
+        uploader = uploader_result.scalar_one_or_none()
+        
+        if uploader:
+            uploader.points += upload_reward
+            
+            point_record = PointRecord(
+                user_id=uploader.id,
+                points=upload_reward,
+                balance=uploader.points,
+                type="upload",
+                description=f"上传审核通过: {file.name}",
+                related_file_id=file.id
+            )
+            db.add(point_record)
+            if uploader.email:
+                background_tasks.add_task(
+                    send_approval_email,
+                    uploader.email,
+                    uploader.username,
+                    file.name,
+                    upload_reward
+                )
+    # 审核不通过，扣除上传者2积分，并检查是否需要封禁
+    elif review.status == "rejected":
+        uploader_result = await db.execute(select(User).where(User.id == file.uploader_id))
+        uploader = uploader_result.scalar_one_or_none()
+        
+        if uploader:
+            uploader.points -= 2
+            
+            # 增加审核不通过次数
+            uploader.reject_count = (uploader.reject_count or 0) + 1
+            
+            # 获取封禁配置
+            ban_threshold = int(await get_config_value(db, "ban_reject_threshold", 5))
+            ban_hours = int(await get_config_value(db, "ban_duration_hours", 24))
+            
+            # 检查是否达到封禁阈值
+            if uploader.reject_count >= ban_threshold:
+                from datetime import timedelta
+                uploader.banned_until = datetime.utcnow() + timedelta(hours=ban_hours)
+                uploader.reject_count = 0  # 重置计数
+            
+            point_record = PointRecord(
+                user_id=uploader.id,
+                points=-2,
+                balance=uploader.points,
+                type="upload_rejected",
+                description=f"上传审核不通过: {file.name}",
+                related_file_id=file.id
+            )
+            db.add(point_record)
+            
+            # 发送邮件通知
+            if uploader.email:
+                background_tasks.add_task(
+                    send_rejection_email,
+                    uploader.email,
+                    file.name,
+                    review.reject_reason or "未提供具体原因"
+                )
+    
+    await db.commit()
+    return {"success": True, "status": file.status}
+
+@router.get("/liked-ids")
+async def get_liked_file_ids(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """返回当前用户点赞过的所有文件 ID 列表（用于首页高亮）"""
+    result = await db.execute(
+        select(Like.file_id).where(Like.user_id == current_user.id)
+    )
+    ids = [row[0] for row in result.all()]
+    return ids
+
+@router.get("/favorites", response_model=list[FileResponse])
+async def get_user_favorites(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """获取用户喜欢的文件列表"""
+    from app.models import Category
+    
+    # 查询用户喜欢的文件，按喜欢时间倒序
+    result = await db.execute(
+        select(File, Like.created_at.label('liked_at'))
+        .join(Like, File.id == Like.file_id)
+        .where(Like.user_id == current_user.id)
+        .where(File.status == "approved")  # 只显示已审核通过的文件
+        .order_by(Like.created_at.desc())
+    )
+    
+    files_with_like_time = result.all()
+    
+    if not files_with_like_time:
+        return []
+    
+    # 获取所有分类的映射
+    cat_result = await db.execute(select(Category))
+    categories = cat_result.scalars().all()
+    cat_map = {cat.id: cat.name for cat in categories}
+    
+    # 获取所有上传者信息
+    uploader_ids = list(set([f[0].uploader_id for f in files_with_like_time]))
+    uploader_result = await db.execute(select(User).where(User.id.in_(uploader_ids)))
+    uploaders = uploader_result.scalars().all()
+    uploader_map = {u.id: {'username': u.username, 'avatar': u.avatar or ''} for u in uploaders}
+    
+    # 构建响应，包含分类名称、上传者信息和喜欢时间
+    response_list = []
+    for file_obj, liked_at in files_with_like_time:
+        uploader_info = uploader_map.get(file_obj.uploader_id, {'username': '未知用户', 'avatar': ''})
+        file_data = {
+            'id': file_obj.id,
+            'name': file_obj.name,
+            'description': file_obj.description,
+            'category_id': file_obj.category_id,
+            'category': cat_map.get(file_obj.category_id) if file_obj.category_id else None,
+            'icon': file_obj.icon or '📄',
+            'file_size': file_obj.file_size or 0,
+            'file_type': file_obj.file_type,
+            'uploader_id': file_obj.uploader_id,
+            'uploader_name': uploader_info['username'],
+            'uploader_avatar': uploader_info['avatar'],
+            'status': file_obj.status,
+            'reject_reason': file_obj.reject_reason,
+            'download_count': file_obj.download_count or 0,
+            'like_count': file_obj.like_count or 0,
+            'comment_count': file_obj.comment_count or 0,
+            'created_at': file_obj.created_at if file_obj.created_at and str(file_obj.created_at) != '0000-00-00 00:00:00' else datetime.utcnow(),
+            'reviewed_by_ai': file_obj.reviewed_by_ai or False,
+            'ai_reason': file_obj.ai_reason
+        }
+        response_list.append(file_data)
+    
+    return response_list
+
+@router.get("/{file_id}")
+async def get_file_detail(
+    file_id: int,
+    db: AsyncSession = Depends(get_db)
+):
+    """获取文件详情（包含上传者信息）"""
+    from app.models import Category
+    
+    result = await db.execute(select(File).where(File.id == file_id))
+    file = result.scalar_one_or_none()
+    
+    if not file:
+        raise HTTPException(status_code=404, detail="文件不存在")
+    
+    # 获取分类名称
+    category_name = None
+    if file.category_id:
+        cat_result = await db.execute(select(Category).where(Category.id == file.category_id))
+        cat = cat_result.scalar_one_or_none()
+        if cat:
+            category_name = cat.name
+    
+    # 获取上传者信息
+    uploader_result = await db.execute(select(User).where(User.id == file.uploader_id))
+    uploader = uploader_result.scalar_one_or_none()
+    uploader_info = {'username': '未知用户', 'avatar': ''}
+    if uploader:
+        uploader_info = {'username': uploader.username, 'avatar': uploader.avatar or ''}
+    
+    return {
+        'id': file.id,
+        'name': file.name,
+        'description': file.description,
+        'category_id': file.category_id,
+        'category': category_name,
+        'icon': file.icon or '📄',
+        'file_size': file.file_size or 0,
+        'file_type': file.file_type,
+        'uploader_id': file.uploader_id,
+        'uploader_name': uploader_info['username'],
+        'uploader_avatar': uploader_info['avatar'],
+        'status': file.status,
+        'download_count': file.download_count or 0,
+        'like_count': file.like_count or 0,
+        'comment_count': file.comment_count or 0,
+        'created_at': file.created_at if file.created_at and str(file.created_at) != '0000-00-00 00:00:00' else datetime.utcnow(),
+        'reviewed_by_ai': file.reviewed_by_ai or False
+    }
+
+@router.post("/{file_id}/ai-review")
+async def ai_review_file_endpoint(
+    file_id: int,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(get_admin_user)
+):
+    """管理员触发 AI 复审文件，并同步返回审核日志。"""
+    from app.models import Category
+    
+    result = await db.execute(select(File).where(File.id == file_id))
+    file = result.scalar_one_or_none()
+    
+    if not file:
+        raise HTTPException(status_code=404, detail="文件不存在")
+    
+    # 获取分类名称
+    category_name = ""
+    if file.category_id:
+        cat_result = await db.execute(select(Category).where(Category.id == file.category_id))
+        cat = cat_result.scalar_one_or_none()
+        if cat:
+            category_name = cat.name
+
+    approved, reason, summary = await ai_review_file(
+        file.name,
+        file.description or "",
+        category_name,
+        file.file_type or "",
+        file.file_size or 0,
+        file.file_url,
+    )
+
+    file.reviewed_by_ai = True
+    file.ai_reason = reason
+    file.reviewed_by = admin.id
+    file.reviewed_at = datetime.utcnow()
+
+    if summary:
+        file.description = summary
+
+    reward_points = 0
+    if approved is True:
+        was_approved = file.status == "approved"
+        file.status = "approved"
+        file.reject_reason = None
+
+        uploader_result = await db.execute(select(User).where(User.id == file.uploader_id))
+        uploader = uploader_result.scalar_one_or_none()
+        if uploader and not was_approved:
+            reward_points = await get_config_value(db, "upload_reward", 5)
+            uploader.points += reward_points
+            db.add(PointRecord(
+                user_id=uploader.id,
+                points=reward_points,
+                balance=uploader.points,
+                type="upload",
+                description=f"上传审核通过(AI复审): {file.name}",
+                related_file_id=file.id
+            ))
+            if uploader.email:
+                await send_approval_email(uploader.email, uploader.username, file.name, reward_points)
+    elif approved is False:
+        file.status = "pending"
+        file.reject_reason = reason
+    else:
+        file.status = "pending"
+        file.reject_reason = reason
+
+    await db.commit()
+
+    return {
+        "success": approved is not None,
+        "approved": approved,
+        "status": file.status,
+        "reason": reason,
+        "summary": summary,
+        "reward_points": reward_points,
+        "log": reason,
+        "message": "AI复审已通过并上线" if approved is True else "AI复审未通过，仍需人工审核",
+    }
+
+@router.get("/{file_id}/download")
+async def download_file(
+    file_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_with_ban_check)
+):
+    """下载文件（扣除积分，上传者获得积分）"""
+    result = await db.execute(select(File).where(File.id == file_id))
+    file = result.scalar_one_or_none()
+    
+    if not file:
+        raise HTTPException(status_code=404, detail="文件不存在")
+    
+    if file.status != "approved":
+        raise HTTPException(status_code=403, detail="文件未通过审核")
+    
+    # 检查是否已下载过
+    existing = await db.execute(
+        select(DownloadRecord).where(
+            DownloadRecord.user_id == current_user.id,
+            DownloadRecord.file_id == file_id
+        )
+    )
+    already_downloaded = existing.scalar_one_or_none()
+    
+    # 未下载过才扣积分和记录
+    if not already_downloaded:
+        download_cost = await get_config_value(db, "download_cost", 5)
+        download_reward = await get_config_value(db, "download_reward", 1)
+        
+        if current_user.points < download_cost:
+            raise HTTPException(status_code=403, detail=f"积分不足，需要{download_cost}积分")
+        
+        # 扣除下载者积分
+        current_user.points -= download_cost
+        
+        point_record = PointRecord(
+            user_id=current_user.id,
+            points=-download_cost,
+            balance=current_user.points,
+            type="download",
+            description=f"下载: {file.name}",
+            related_file_id=file.id
+        )
+        db.add(point_record)
+        
+        # 非自己上传的资料，给上传者奖励积分
+        if file.uploader_id != current_user.id:
+            uploader_result = await db.execute(select(User).where(User.id == file.uploader_id))
+            uploader = uploader_result.scalar_one_or_none()
+            
+            # 只有上传者存在时才奖励积分
+            if uploader:
+                uploader.points += download_reward
+                
+                uploader_record = PointRecord(
+                    user_id=uploader.id,
+                    points=download_reward,
+                    balance=uploader.points,
+                    type="download_reward",
+                    description=f"资料被下载: {file.name}",
+                    related_file_id=file.id
+                )
+                db.add(uploader_record)
+        
+        # 记录下载
+        download_record = DownloadRecord(
+            user_id=current_user.id,
+            file_id=file_id,
+            points_cost=download_cost
+        )
+        db.add(download_record)
+        
+        # 增加下载次数（处理 None 值）
+        file.download_count = (file.download_count or 0) + 1
+    
+    await db.commit()
+    
+    # 自定义下载文件名为 file.name（保证带扩展名）
+    download_name = (file.name or "").strip()
+    # 如果 name 没有扩展名，按 qiniu_key 推断
+    if download_name and "." not in download_name and "." in (file.qiniu_key or ""):
+        ext = file.qiniu_key.rsplit(".", 1)[-1]
+        download_name = f"{download_name}.{ext}"
+    download_url = qiniu_client.get_file_url(
+        file.qiniu_key, attname=download_name or None
+    )
+    return {
+        "success": True, 
+        "download_url": download_url, 
+        "remaining_points": current_user.points,
+        "is_new_download": not already_downloaded  # 是否首次下载
+    }
+
+@router.delete("/{file_id}")
+async def delete_file(
+    file_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """删除文件（仅上传者或管理员）"""
+    result = await db.execute(select(File).where(File.id == file_id))
+    file = result.scalar_one_or_none()
+    
+    if not file:
+        raise HTTPException(status_code=404, detail="文件不存在")
+    
+    if file.uploader_id != current_user.id and not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="无权删除此文件")
+    
+    # 先删除相关的下载记录
+    await db.execute(delete(DownloadRecord).where(DownloadRecord.file_id == file_id))
+    
+    # 删除相关的积分记录
+    await db.execute(delete(PointRecord).where(PointRecord.related_file_id == file_id))
+    
+    qiniu_client.delete_file(file.qiniu_key)
+    # 删除预览缓存
+    try:
+        from pathlib import Path
+
+        cache_path = (
+            Path(__file__).resolve().parent.parent.parent
+            / "static"
+            / "previews"
+            / f"preview-{file_id}.pdf"
+        )
+        if cache_path.exists():
+            cache_path.unlink()
+    except Exception:
+        pass
+
+    await db.delete(file)
+    await db.commit()
+    
+    return {"success": True, "message": "文件已删除"}
+    return {"success": True}
+
+
+def _register_cjk_font() -> str:
+    """尝试注册系统中文字体，返回字体名（reportlab）。"""
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    font_paths = [
+        # Ubuntu / Debian
+        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+        "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+        # CentOS / RHEL / Fedora
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/wqy-microhei/wqy-microhei.ttc",
+        "/usr/share/fonts/wqy-zenhei/wqy-zenhei.ttc",
+        # macOS
+        "/System/Library/Fonts/PingFang.ttc",
+        "/System/Library/Fonts/STHeiti Light.ttc",
+        # Windows (WSL)
+        "/mnt/c/Windows/Fonts/msyh.ttc",
+        "/mnt/c/Windows/Fonts/simsun.ttc",
+    ]
+    for fp in font_paths:
+        if os.path.exists(fp):
+            try:
+                pdfmetrics.registerFont(TTFont("CJK", fp))
+                return "CJK"
+            except Exception:
+                continue
+
+    # 最后尝试用 fc-list 找任意中文字体
+    try:
+        import subprocess
+        result = subprocess.run(
+            ["fc-list", ":lang=zh", "-f", "%{file}\n"],
+            capture_output=True, text=True, timeout=5
+        )
+        for line in result.stdout.strip().split("\n"):
+            fp = line.strip()
+            if fp and os.path.exists(fp):
+                try:
+                    pdfmetrics.registerFont(TTFont("CJK", fp))
+                    return "CJK"
+                except Exception:
+                    continue
+    except Exception:
+        pass
+
+    return "Helvetica"
+
+
+def _extract_doc_text(content: bytes) -> str:
+    """从 .doc（OLE）二进制中尽力抽取可读文本（启发式，仅作 fallback 提示）。"""
+    import re
+
+    try:
+        import olefile  # type: ignore
+
+        if not olefile.isOleFile(_BytesIOWrap(content)):
+            return ""
+        ole = olefile.OleFileIO(_BytesIOWrap(content))
+        if not ole.exists("WordDocument"):
+            return ""
+        stream = ole.openstream("WordDocument").read()
+    except Exception:
+        return ""
+
+    # 解码 UTF-16 文本片段（doc 内大量字符以 UTF-16-LE 存储）
+    chunks: list[str] = []
+    try:
+        text = stream.decode("utf-16-le", errors="ignore")
+        # 只保留可见字符
+        text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", text)
+        # 过滤过短或纯标记的片段
+        for line in re.split(r"[\r\n]+", text):
+            line = line.strip()
+            if len(line) >= 4 and re.search(r"[\u4e00-\u9fffA-Za-z]", line):
+                chunks.append(line)
+            if sum(len(c) for c in chunks) > 4000:
+                break
+    except Exception:
+        pass
+    return "\n".join(chunks)
+
+
+class _BytesIOWrap:
+    """olefile.isOleFile 期望路径或 file-like，这里用包装。"""
+
+    def __init__(self, data: bytes):
+        import io as _io
+
+        self._buf = _io.BytesIO(data)
+
+    def read(self, *a, **kw):
+        return self._buf.read(*a, **kw)
+
+    def seek(self, *a, **kw):
+        return self._buf.seek(*a, **kw)
+
+    def tell(self):
+        return self._buf.tell()
+
+
+def _render_docx_first_page_fallback(ext: str, content: bytes, name: str) -> bytes:
+    """python-docx + reportlab 兜底渲染首页预览。失败时输出标题页。"""
+    import io as _io
+
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+
+    paragraphs: list[str] = []
+    try:
+        if ext == "docx":
+            from docx import Document  # type: ignore
+
+            doc_in = Document(_io.BytesIO(content))
+            char_budget = 1200
+            for p in doc_in.paragraphs:
+                text = (p.text or "").strip()
+                if not text:
+                    continue
+                if len(text) > char_budget + 200:
+                    text = text[: char_budget + 200] + "…"
+                paragraphs.append(text)
+                char_budget -= len(text)
+                if char_budget <= 0:
+                    break
+            if char_budget > 0:
+                for table in doc_in.tables:
+                    done = False
+                    for row in table.rows:
+                        cells = [
+                            (c.text or "").strip()
+                            for c in row.cells
+                            if (c.text or "").strip()
+                        ]
+                        if not cells:
+                            continue
+                        line = " | ".join(cells)
+                        paragraphs.append(line)
+                        char_budget -= len(line)
+                        if char_budget <= 0:
+                            done = True
+                            break
+                    if done:
+                        break
+        else:
+            # .doc → 走启发式抽取
+            extracted = _extract_doc_text(content)
+            if extracted:
+                # 限制 ~1200 字
+                buf = []
+                used = 0
+                for line in extracted.split("\n"):
+                    if used + len(line) > 1400:
+                        break
+                    buf.append(line)
+                    used += len(line)
+                paragraphs = buf
+            else:
+                paragraphs = [
+                    "[此为旧版 .doc 文件，未能提取文字内容，请下载后查看]"
+                ]
+    except Exception as parse_err:
+        paragraphs = [f"[文档解析失败: {parse_err}]"]
+
+    font_name = _register_cjk_font()
+
+    def _esc(s: str) -> str:
+        return (
+            s.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+        )
+
+    tmp_buf = _io.BytesIO()
+    title_style = ParagraphStyle(
+        "title",
+        parent=getSampleStyleSheet()["Title"],
+        fontName=font_name,
+        fontSize=16,
+    )
+    body_style = ParagraphStyle(
+        "body",
+        parent=getSampleStyleSheet()["BodyText"],
+        fontName=font_name,
+        fontSize=11,
+        leading=18,
+    )
+    try:
+        pdf = SimpleDocTemplate(tmp_buf, pagesize=A4)
+        story = [Paragraph(_esc(name or "首页预览"), title_style), Spacer(1, 12)]
+        for text in paragraphs:
+            story.append(Paragraph(_esc(text), body_style))
+            story.append(Spacer(1, 6))
+        if not paragraphs:
+            story.append(Paragraph("[文档无文字内容]", body_style))
+        pdf.build(story)
+    except Exception:
+        tmp_buf = _io.BytesIO()
+        pdf = SimpleDocTemplate(tmp_buf, pagesize=A4)
+        pdf.build([Paragraph(_esc(name or "首页预览"), title_style)])
+
+    # 裁剪到首页
+    try:
+        import pymupdf  # type: ignore
+
+        src = pymupdf.open(stream=tmp_buf.getvalue(), filetype="pdf")
+        out = pymupdf.open()
+        out.insert_pdf(src, from_page=0, to_page=0)
+        result = out.tobytes()
+        out.close()
+        src.close()
+        return result
+    except Exception:
+        return tmp_buf.getvalue()
+
+
+@router.get("/{file_id}/preview")
+async def preview_file_first_page(
+    file_id: int,
+    db: AsyncSession = Depends(get_db),
+):
+    """生成文件首页预览（PDF 返回单页 PDF，Word 转首页 PDF），不消耗积分。
+
+    生成后会缓存到 static/previews/preview-{file_id}.pdf，
+    后续请求若缓存有效（文件未更新）直接返回缓存。
+    """
+    import io
+    from pathlib import Path
+
+    result = await db.execute(select(File).where(File.id == file_id))
+    file = result.scalar_one_or_none()
+
+    if not file:
+        raise HTTPException(status_code=404, detail="文件不存在")
+    if file.status != "approved":
+        raise HTTPException(status_code=403, detail="文件未通过审核")
+
+    # 缓存目录
+    cache_dir = Path(__file__).resolve().parent.parent.parent / "static" / "previews"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache_path = cache_dir / f"preview-{file_id}.pdf"
+
+    # 缓存有效性：以原文件 updated_at / created_at 的时间戳作为 mtime 比对依据
+    file_ts = (
+        file.updated_at or file.created_at
+    )
+    file_ts_epoch = file_ts.timestamp() if file_ts else 0
+
+    if cache_path.exists() and cache_path.stat().st_mtime >= file_ts_epoch - 1:
+        # 命中缓存
+        return StreamingResponse(
+            cache_path.open("rb"),
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'inline; filename="preview-{file_id}.pdf"',
+                "Cache-Control": "private, max-age=3600",
+                "X-Preview-Cache": "hit",
+            },
+        )
+
+    # 拉取原文件
+    download_url = qiniu_client.get_file_url(file.qiniu_key)
+    try:
+        import httpx
+
+        async with httpx.AsyncClient(timeout=30) as client:
+            resp = await client.get(download_url)
+            resp.raise_for_status()
+            content = resp.content
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"无法读取文件: {e}")
+
+    name = file.name or ""
+    file_type = (file.file_type or "").lower()
+    ext = ""
+    if "/" not in file_type and file_type:
+        ext = file_type.lstrip(".")
+    if not ext and "." in name:
+        ext = name.rsplit(".", 1)[-1].lower()
+    if not ext:
+        # 从 MIME 类型粗略判断
+        if "pdf" in file_type:
+            ext = "pdf"
+        elif "wordprocessingml" in file_type or "msword" in file_type:
+            ext = "docx"
+
+    # 生成单页 PDF（最终保存到 cache_path 后再返回）
+    final_bytes: bytes = b""
+    try:
+        if ext == "pdf":
+            import pymupdf  # type: ignore
+
+            src = pymupdf.open(stream=content, filetype="pdf")
+            if src.page_count == 0:
+                raise HTTPException(status_code=400, detail="PDF 无内容")
+            out = pymupdf.open()
+            out.insert_pdf(src, from_page=0, to_page=0)
+            final_bytes = out.tobytes()
+            out.close()
+            src.close()
+
+        elif ext in ("doc", "docx"):
+            # 优先尝试 LibreOffice (soffice) 直接转换为 PDF（保真度最高）
+            converted_pdf: bytes | None = None
+            try:
+                import shutil
+                import subprocess
+                import tempfile
+
+                soffice = shutil.which("soffice") or shutil.which("libreoffice")
+                if soffice:
+                    with tempfile.TemporaryDirectory() as tmpdir:
+                        tmp = Path(tmpdir)
+                        src_path = tmp / f"src.{ext}"
+                        profile_dir = tmp / "lo-profile"
+                        fonts_conf = tmp / "fonts.conf"
+                        src_path.write_bytes(content)
+                        profile_dir.mkdir(parents=True, exist_ok=True)
+
+                        # LibreOffice 在无头环境中经常把 Windows 中文字体替换成
+                        # 不含 CJK 字形的字体，导致中文方块或乱码。这里为本次转换
+                        # 提供独立 fontconfig 规则，把常见中文字体统一兜底到文泉驿。
+                        fonts_conf.write_text(
+                            """<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <dir>/usr/share/fonts</dir>
+  <cachedir>/var/cache/fontconfig</cachedir>
+  <cachedir>~/.cache/fontconfig</cachedir>
+  <match target="pattern">
+    <test qual="any" name="family">
+      <string>SimSun</string>
+      <string>宋体</string>
+      <string>Microsoft YaHei</string>
+      <string>微软雅黑</string>
+      <string>SimHei</string>
+      <string>黑体</string>
+      <string>KaiTi</string>
+      <string>楷体</string>
+      <string>FangSong</string>
+      <string>仿宋</string>
+      <string>DengXian</string>
+      <string>等线</string>
+      <string>Arial Unicode MS</string>
+    </test>
+    <edit name="family" mode="prepend" binding="strong">
+      <string>WenQuanYi Micro Hei</string>
+    </edit>
+  </match>
+</fontconfig>
+""",
+                            encoding="utf-8",
+                        )
+
+                        env = os.environ.copy()
+                        env.update({
+                            "HOME": str(profile_dir),
+                            "LANG": "zh_CN.UTF-8",
+                            "LC_ALL": "zh_CN.UTF-8",
+                            "SAL_USE_VCLPLUGIN": "svp",
+                            "FONTCONFIG_FILE": str(fonts_conf),
+                        })
+
+                        result = subprocess.run(
+                            [
+                                soffice,
+                                "--headless",
+                                "--nologo",
+                                "--nofirststartwizard",
+                                f"-env:UserInstallation=file://{profile_dir}",
+                                "--convert-to",
+                                "pdf:writer_pdf_Export",
+                                "--outdir",
+                                tmpdir,
+                                str(src_path),
+                            ],
+                            env=env,
+                            capture_output=True,
+                            timeout=90,
+                        )
+                        out_pdf = tmp / "src.pdf"
+                        if result.returncode == 0 and out_pdf.exists():
+                            converted_pdf = out_pdf.read_bytes()
+                        elif result.stderr:
+                            print(
+                                "[preview] libreoffice stderr:",
+                                result.stderr.decode("utf-8", errors="ignore")[:1000],
+                            )
+            except Exception as conv_err:
+                print(f"[preview] libreoffice convert failed: {conv_err}")
+
+            if converted_pdf:
+                # 用 pymupdf 抽取第 1 页
+                import pymupdf  # type: ignore
+
+                src = pymupdf.open(stream=converted_pdf, filetype="pdf")
+                if src.page_count > 0:
+                    out = pymupdf.open()
+                    out.insert_pdf(src, from_page=0, to_page=0)
+                    final_bytes = out.tobytes()
+                    out.close()
+                src.close()
+
+            # LibreOffice 不可用或失败 → 走 python-docx + reportlab
+            if not final_bytes:
+                final_bytes = _render_docx_first_page_fallback(
+                    ext=ext, content=content, name=name
+                )
+
+        else:
+            # 其它类型：返回 415，让前端走原始预览或提示
+            raise HTTPException(
+                status_code=415, detail=f"暂不支持 {ext} 格式的首页预览"
+            )
+
+        if not final_bytes:
+            raise HTTPException(status_code=500, detail="生成预览失败：内容为空")
+
+        # 写入缓存（容错：写失败不影响返回）
+        try:
+            cache_path.write_bytes(final_bytes)
+        except Exception as cache_err:
+            print(f"[preview] cache write failed file_id={file_id} err={cache_err}")
+
+        return StreamingResponse(
+            io.BytesIO(final_bytes),
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'inline; filename="preview-{file_id}.pdf"',
+                "Cache-Control": "private, max-age=3600",
+                "X-Preview-Cache": "miss",
+            },
+        )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        print(f"[preview] file_id={file_id} ext={ext} err={e}")
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"生成预览失败: {e}")

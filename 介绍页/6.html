@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>破万卷 · 后台管理</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body data-page="6" data-total="8">
+  <div id="canvas-container"></div>
+
+  <div class="slide">
+    <div class="badge">后台管理</div>
+    <h2><span class="typewriter">管理端功能</span></h2>
+    <div class="features" style="grid-template-columns: repeat(3, 1fr); max-width: 900px;">
+      <div class="feature-card">
+        <i data-lucide="bar-chart-3" class="icon"></i>
+        <h3>数据看板</h3><p>用户数、文件数、下载趋势图表一目了然</p>
+      </div>
+      <div class="feature-card">
+        <i data-lucide="search" class="icon"></i>
+        <h3>文件审核</h3><p>AI 预审 + 人工复核，一键通过或拒绝</p>
+      </div>
+      <div class="feature-card">
+        <i data-lucide="users" class="icon"></i>
+        <h3>用户管理</h3><p>封禁、积分调整、角色分配</p>
+      </div>
+      <div class="feature-card">
+        <i data-lucide="folder-open" class="icon"></i>
+        <h3>分类管理</h3><p>科目 CRUD，前端实时同步</p>
+      </div>
+      <div class="feature-card">
+        <i data-lucide="megaphone" class="icon"></i>
+        <h3>公告系统</h3><p>全站公告发布与管理</p>
+      </div>
+      <div class="feature-card">
+        <i data-lucide="download" class="icon"></i>
+        <h3>应用分发</h3><p>软件上架、截图管理、下载统计</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="nav-left"><a class="nav-btn" href="5.html">←</a></div>
+  <div class="nav-right"><a class="nav-btn" href="7.html">→</a></div>
+  <div class="page-num">6 / 8</div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="stars.js"></script>
+  <script>lucide.createIcons();</script>
+  <script src="nav.js"></script>
+</body>
+</html>

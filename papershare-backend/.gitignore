@@ -1,0 +1,25 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+ENV/
+.env
+*.db
+.idea/
+.vscode/
+*.log
+dist/
+build/
+*.egg-info/
+
+
+# 运行时文件
+papershare.pid
+papershare.log
+nohup.out
+
+# 预览缓存
+static/previews/

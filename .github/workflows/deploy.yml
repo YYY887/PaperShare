@@ -1,0 +1,167 @@
+name: PaperShare CI/CD
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "自定义版本号（留空则自动生成）"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    name: 版本生成与后端检查
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      short_sha: ${{ steps.ver.outputs.short_sha }}
+      build_time: ${{ steps.ver.outputs.build_time }}
+    steps:
+      - name: Checkout 代码
+        uses: actions/checkout@v4
+
+      - name: 生成版本号与构建元信息
+        id: ver
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          BUILD_TIME="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            VERSION="${{ github.event.inputs.version }}"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/}"
+          else
+            VERSION="v1.0.${GITHUB_RUN_NUMBER}-${SHORT_SHA}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          echo "build_time=$BUILD_TIME" >> "$GITHUB_OUTPUT"
+
+      - name: 后端 Python 语法校验
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m compileall -q papershare-backend/main.py papershare-backend/app
+
+  build-package:
+    name: 前端打包挂载与构建部署包
+    needs: prepare
+    runs-on: ubuntu-latest
+    outputs:
+      archive_name: papershare-${{ needs.prepare.outputs.version }}.tar.gz
+    steps:
+      - name: Checkout 代码
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: |
+            Share-Web/package-lock.json
+            papershare-admin/package-lock.json
+
+      - name: 打包前端并挂载到后端生成部署包
+        env:
+          GITHUB_SHA: ${{ needs.prepare.outputs.short_sha }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          chmod +x scripts/build-release.sh
+          ./scripts/build-release.sh "${{ needs.prepare.outputs.version }}"
+
+      - name: 上传部署包产物 (Artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: papershare-${{ needs.prepare.outputs.version }}
+          path: |
+            release/papershare-${{ needs.prepare.outputs.version }}.tar.gz
+            release/papershare-${{ needs.prepare.outputs.version }}.tar.gz.sha256
+          retention-days: 30
+
+      - name: 发布 GitHub Release（记录版本更新状态）
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.version }}
+          name: PaperShare ${{ needs.prepare.outputs.version }}
+          generate_release_notes: true
+          files: |
+            release/papershare-${{ needs.prepare.outputs.version }}.tar.gz
+            release/papershare-${{ needs.prepare.outputs.version }}.tar.gz.sha256
+
+      - name: 输出版本构建状态摘要
+        run: |
+          {
+            echo "## 📦 PaperShare 构建与打包状态"
+            echo ""
+            echo "| 项目 | 状态 / 信息 |"
+            echo "| :--- | :--- |"
+            echo "| **版本号** | \`${{ needs.prepare.outputs.version }}\` |"
+            echo "| **Commit** | \`${{ needs.prepare.outputs.short_sha }}\` |"
+            echo "| **分支** | \`${{ github.ref_name }}\` |"
+            echo "| **构建时间 (UTC)** | \`${{ needs.prepare.outputs.build_time }}\` |"
+            echo "| **Web 前台挂载** | ✅ \`Share-Web/dist\` → \`static/web\` |"
+            echo "| **Admin 后台挂载** | ✅ \`papershare-admin/dist\` → \`static/admin\` |"
+            echo "| **最终部署包** | \`papershare-${{ needs.prepare.outputs.version }}.tar.gz\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: 自动部署到服务器并校验版本
+    needs: [prepare, build-package]
+    runs-on: ubuntu-latest
+    if: ${{ vars.ENABLE_AUTO_DEPLOY == 'true' }}
+    steps:
+      - name: 下载部署包
+        uses: actions/download-artifact@v4
+        with:
+          name: papershare-${{ needs.prepare.outputs.version }}
+          path: release
+
+      - name: 上传部署包到服务器
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT || 22 }}
+          source: "release/papershare-${{ needs.prepare.outputs.version }}.tar.gz"
+          target: "${{ vars.DEPLOY_PATH || '/opt/papershare' }}"
+          strip_components: 1
+
+      - name: 解压重启并校验健康状态与版本
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT || 22 }}
+          script: |
+            set -e
+            DEPLOY_DIR="${{ vars.DEPLOY_PATH || '/opt/papershare' }}"
+            cd "$DEPLOY_DIR"
+            tar -xzf "papershare-${{ needs.prepare.outputs.version }}.tar.gz"
+            cd papershare-backend
+            if [ -x ".venv/bin/pip" ]; then
+              .venv/bin/pip install -r requirements.txt -q
+            fi
+            if [ -f "manage.sh" ]; then
+              chmod +x manage.sh
+              ./manage.sh restart
+            fi
+            sleep 3
+            curl -fsS http://127.0.0.1:8020/health
+
+      - name: 记录部署版本状态
+        if: always()
+        run: |
+          {
+            echo "## 🚀 自动部署状态"
+            echo "- **目标版本**：\`${{ needs.prepare.outputs.version }}\`"
+            echo "- **部署结果**：${{ job.status }}"
+          } >> "$GITHUB_STEP_SUMMARY"

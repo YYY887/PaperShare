@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>破万卷 · 界面展示</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="5" data-total="8">
+  <div id="canvas-container"></div>
+
+  <div class="slide" style="padding-top: 40px; padding-bottom: 40px;">
+    <div class="badge">界面展示</div>
+    <h2><span class="typewriter">功能界面展示</span></h2>
+
+    <div class="carousel-wrapper">
+      <div class="carousel-inner" style="--quantity: 7;">
+        <div class="carousel-card" style="--index: 0;" onclick="openLightbox('screenshots/index.png', '首页 · 资料分类浏览')">
+          <img src="screenshots/index.png" alt="首页">
+          <div class="card-label">首页 · 分类浏览</div>
+        </div>
+        <div class="carousel-card" style="--index: 1;" onclick="openLightbox('screenshots/index_night.png', '首页 · 暗色模式')">
+          <img src="screenshots/index_night.png" alt="暗色模式">
+          <div class="card-label">暗色模式</div>
+        </div>
+        <div class="carousel-card" style="--index: 2;" onclick="openLightbox('screenshots/filedetail.png', '文件详情 · 在线预览')">
+          <img src="screenshots/filedetail.png" alt="文件详情">
+          <div class="card-label">文件详情 · 预览</div>
+        </div>
+        <div class="carousel-card" style="--index: 3;" onclick="openLightbox('screenshots/login.png', '登录页 · 多方式登录')">
+          <img src="screenshots/login.png" alt="登录页">
+          <div class="card-label">多方式登录</div>
+        </div>
+        <div class="carousel-card" style="--index: 4;" onclick="openLightbox('screenshots/me.png', '个人中心 · 积分管理')">
+          <img src="screenshots/me.png" alt="个人中心">
+          <div class="card-label">个人中心 · 积分</div>
+        </div>
+        <div class="carousel-card" style="--index: 5;" onclick="openLightbox('screenshots/uploadfile.png', '文件上传 · 分类选择')">
+          <img src="screenshots/uploadfile.png" alt="文件上传">
+          <div class="card-label">文件上传</div>
+        </div>
+        <div class="carousel-card" style="--index: 6;" onclick="openLightbox('screenshots/wechatAuth.png', '微信扫码授权登录')">
+          <img src="screenshots/wechatAuth.png" alt="微信授权">
+          <div class="card-label">微信扫码授权</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lightbox -->
+  <div class="lightbox" id="lightbox" onclick="closeLightbox()">
+    <span class="lightbox-close">✕</span>
+    <img id="lightbox-img" src="" alt="">
+    <div class="lightbox-caption" id="lightbox-caption"></div>
+  </div>
+
+  <div class="nav-left"><a class="nav-btn" href="4.html">←</a></div>
+  <div class="nav-right"><a class="nav-btn" href="6.html">→</a></div>
+  <div class="page-num">5 / 8</div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="stars.js"></script>
+  <script>
+    function openLightbox(src, caption) {
+      document.getElementById('lightbox-img').src = src;
+      document.getElementById('lightbox-caption').textContent = caption;
+      document.getElementById('lightbox').classList.add('active');
+    }
+    function closeLightbox() {
+      document.getElementById('lightbox').classList.remove('active');
+    }
+  </script>
+  <script src="nav.js"></script>
+</body>
+</html>
