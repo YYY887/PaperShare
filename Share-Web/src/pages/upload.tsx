@@ -28,6 +28,14 @@ interface Category {
   icon: string;
 }
 
+interface UploadQuota {
+  used: number;
+  limit: number;
+  remaining: number;
+  can_upload: boolean;
+  message?: string | null;
+}
+
 const FIELD_BORDER =
   "rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-foreground/25 focus-within:border-foreground/40 focus-within:ring-2 focus-within:ring-foreground/10 transition-colors";
 
@@ -44,11 +52,13 @@ export default function UploadPage() {
   const [creatingCategory, setCreatingCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [savingCategory, setSavingCategory] = useState(false);
+  const [quota, setQuota] = useState<UploadQuota | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const newCategoryInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     fetchCategories();
+    fetchUploadQuota();
   }, []);
 
   useEffect(() => {
@@ -68,6 +78,16 @@ export default function UploadPage() {
     } catch (e) {
       // eslint-disable-next-line no-console
       console.error(e);
+    }
+  };
+
+  const fetchUploadQuota = async (): Promise<UploadQuota | null> => {
+    try {
+      const { data } = await api.get("/files/upload-quota");
+      setQuota(data);
+      return data;
+    } catch {
+      return null;
     }
   };
 
@@ -122,6 +142,11 @@ export default function UploadPage() {
   };
 
   const applySelectedFile = (f: File) => {
+    if (quota && !quota.can_upload) {
+      toastError({ message: quota.message || "每天最多只能上传5个文件，请明天再试" });
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
     const ext = inferExtFromFile(f);
     if (!ALLOWED_UPLOAD_EXTS.includes(ext)) {
       toastError({ message: "仅支持上传 PDF 和 Word（.pdf、.doc、.docx）文件" });
@@ -171,6 +196,10 @@ export default function UploadPage() {
   };
 
   const handleUpload = async () => {
+    if (quota && !quota.can_upload) {
+      toastError({ message: quota.message || "每天最多只能上传5个文件，请明天再试" });
+      return;
+    }
     if (!form.file) {
       toastError({ message: "请选择文件" });
 
@@ -179,6 +208,11 @@ export default function UploadPage() {
     if (!form.name.trim()) {
       toastError({ message: "请填写资料名称" });
 
+      return;
+    }
+    const latestQuota = await fetchUploadQuota();
+    if (latestQuota && !latestQuota.can_upload) {
+      toastError({ message: latestQuota.message || "每天最多只能上传5个文件，请明天再试" });
       return;
     }
     setUploading(true);
@@ -226,8 +260,21 @@ export default function UploadPage() {
         {/* Page header */}
         <div className="mb-6 text-center">
           <h1 className="text-xl font-semibold text-foreground">上传资料</h1>
-          <p className="mt-1 text-sm text-default-500">分享你的学习资料，帮助更多同学</p>
+          <p className="mt-1 text-sm text-default-500">
+            分享你的学习资料，帮助更多同学
+            {quota && (
+              <span className="ml-2 text-xs text-default-400">
+                · 今日剩余 {quota.remaining} / {quota.limit} 次
+              </span>
+            )}
+          </p>
         </div>
+
+        {quota && !quota.can_upload && (
+          <div className="mb-4 rounded-xl border border-amber-300/60 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            {quota.message || "每天最多只能上传5个文件，请明天再试"}
+          </div>
+        )}
 
         {/* Card wrapper */}
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-sm sm:p-8 space-y-6">
@@ -460,7 +507,7 @@ export default function UploadPage() {
             重置
           </Button>
           <Button
-            isDisabled={uploading}
+            isDisabled={uploading || (quota !== null && !quota.can_upload)}
             variant="primary"
             onPress={handleUpload}
           >

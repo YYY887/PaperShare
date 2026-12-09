@@ -177,6 +177,41 @@ async def process_ai_review(file_id: int, filename: str, description: str, categ
     except Exception as e:
         print(f"AI审核异常: {e}")
 
+DAILY_UPLOAD_LIMIT = 5
+
+
+async def _get_daily_upload_count(db: AsyncSession, user_id: int) -> int:
+    """获取指定用户今日已上传文件数量"""
+    from datetime import date, datetime as dt
+
+    today_start = dt.combine(date.today(), dt.min.time())
+    count = await db.scalar(
+        select(func.count(File.id)).where(
+            File.uploader_id == user_id,
+            File.created_at >= today_start,
+        )
+    )
+    return int(count or 0)
+
+
+@router.get("/upload-quota")
+async def get_upload_quota(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_with_ban_check),
+):
+    """上传前检查用户今日剩余上传额度"""
+    used = await _get_daily_upload_count(db, current_user.id)
+    remaining = max(0, DAILY_UPLOAD_LIMIT - used)
+    can_upload = used < DAILY_UPLOAD_LIMIT
+    return {
+        "used": used,
+        "limit": DAILY_UPLOAD_LIMIT,
+        "remaining": remaining,
+        "can_upload": can_upload,
+        "message": None if can_upload else f"每天最多只能上传{DAILY_UPLOAD_LIMIT}个文件，请明天再试",
+    }
+
+
 @router.post("/upload", response_model=FileResponse)
 async def upload_file(
     background_tasks: BackgroundTasks,
@@ -203,19 +238,13 @@ async def upload_file(
         )
     
     # 检查每天上传限制（每个用户每天最多5个文件）
-    from datetime import date, datetime as dt
-    today = date.today()
-    today_start = dt.combine(today, dt.min.time())
-    
-    today_upload_count = await db.scalar(
-        select(func.count(File.id)).where(
-            File.uploader_id == current_user.id,
-            File.created_at >= today_start
+    today_upload_count = await _get_daily_upload_count(db, current_user.id)
+
+    if today_upload_count >= DAILY_UPLOAD_LIMIT:
+        raise HTTPException(
+            status_code=429,
+            detail=f"每天最多只能上传{DAILY_UPLOAD_LIMIT}个文件，请明天再试",
         )
-    )
-    
-    if today_upload_count >= 5:
-        raise HTTPException(status_code=429, detail="每天最多只能上传5个文件，请明天再试")
     
     # 检查文件名是否重复（包括带有(1)、(2)等后缀的变体）
     normalized_name = normalize_filename(name)
