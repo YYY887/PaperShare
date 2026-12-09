@@ -13,7 +13,7 @@
     <!-- 左侧品牌区 -->
     <div class="brand-side">
       <div class="brand-content">
-        <img src="https://love.mytx.fun/850684023125708800.png" alt="logo" class="logo" />
+        <img :src="logoImg" alt="logo" class="logo" />
         <h1 class="brand-name">资料共享平台</h1>
         <p class="brand-desc">高效管理，轻松运营</p>
       </div>
@@ -77,6 +77,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useDark, useToggle } from '@vueuse/core'
 import { authApi } from '../api'
+import logoImg from '../assets/logo.png'
 
 const isDark = useDark()
 const toggleDark = useToggle(isDark)

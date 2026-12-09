@@ -7,7 +7,7 @@
           <template #header>
             <div class="chat-header">
               <div class="assistant-info">
-                <el-avatar :size="40" src="https://love.mytx.fun/825771889669574656.gif" />
+                <el-avatar :size="40" :src="aiAvatarImg" />
                 <div class="assistant-detail">
                   <span class="name">管理助手</span>
                   <span class="status online">在线</span>
@@ -27,7 +27,7 @@
           <!-- 消息列表 -->
           <div class="messages" ref="messagesRef">
             <div class="welcome" v-if="messages.length === 0">
-              <el-avatar :size="60" src="https://love.mytx.fun/825771889669574656.gif" />
+              <el-avatar :size="60" :src="aiAvatarImg" />
               <h3>你好，我是管理助手</h3>
               <p>我可以帮你管理系统、执行操作、分析文件。直接告诉我你想做什么：</p>
               <div class="examples">
@@ -41,7 +41,7 @@
             <div v-for="(msg, idx) in messages" :key="idx" :class="['message', msg.role]">
               <el-avatar 
                 :size="32" 
-                :src="msg.role === 'user' ? (adminUser?.avatar || defaultAvatar) : 'https://love.mytx.fun/825771889669574656.gif'" 
+                :src="msg.role === 'user' ? (adminUser?.avatar || defaultAvatar) : aiAvatarImg" 
               />
               <div class="bubble">
                 <div class="attachment" v-if="msg.attachment">
@@ -54,7 +54,7 @@
             </div>
             
             <div class="message assistant" v-if="loading">
-              <el-avatar :size="32" src="https://love.mytx.fun/825771889669574656.gif" />
+              <el-avatar :size="32" :src="aiAvatarImg" />
               <div class="bubble">
                 <div class="typing">
                   <span></span><span></span><span></span>
@@ -219,8 +219,10 @@ import { ref, computed, nextTick, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Promotion, Document, UploadFilled, Close, Plus, Clock } from '@element-plus/icons-vue'
 import { adminApi } from '../api'
+import logoImg from '../assets/logo.png'
+import aiAvatarImg from '../assets/ai-avatar.jpg'
 
-const defaultAvatar = 'https://love.mytx.fun/833718476714676224.jpeg'
+const defaultAvatar = logoImg
 const adminUser = computed(() => {
   const str = localStorage.getItem('admin_user')
   return str ? JSON.parse(str) : null

@@ -68,10 +68,11 @@
 import { ref, onMounted } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import { adminApi } from '../api'
+import logoImg from '../assets/logo.png'
 
 const loading = ref(false)
 const rankList = ref([])
-const defaultAvatar = 'https://love.mytx.fun/833718476714676224.jpeg'
+const defaultAvatar = logoImg
 
 const loadRanking = async () => {
   loading.value = true

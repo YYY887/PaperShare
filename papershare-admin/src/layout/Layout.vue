@@ -6,7 +6,7 @@
     <!-- 侧边栏 -->
     <el-aside :width="sidebarWidth" :class="['aside', { 'mobile-visible': sidebarVisible }]">
       <div class="logo">
-        <img src="https://love.mytx.fun/833718476714676224.jpeg" alt="logo" />
+        <img :src="logoImg" alt="logo" />
         <span v-if="!isCollapsed">资料共享平台</span>
       </div>
       <el-menu :default-active="route.path" router :collapse="isCollapsed" @select="handleMenuSelect">
@@ -124,7 +124,7 @@
             </span>
           </button>
           <button class="ai-toggle" @click="toggleAIWidget" title="AI助手">
-            <img src="https://love.mytx.fun/850308971003777024.png" class="ai-icon" />
+            <img :src="aiAvatarImg" class="ai-icon" />
           </button>
           <button class="theme-toggle" @click="toggleTheme">
             <el-icon :size="18"><Moon v-if="!isDark" /><Sunny v-else /></el-icon>
@@ -218,7 +218,7 @@
     >
       <div class="ai-widget-header" @mousedown="startDrag" @touchstart="startDrag">
         <div class="ai-widget-title">
-          <img src="https://love.mytx.fun/825771889669574656.gif" class="ai-widget-avatar" />
+          <img :src="aiAvatarImg" class="ai-widget-avatar" />
           <span>AI 助手</span>
         </div>
         <div class="ai-widget-actions">
@@ -237,13 +237,13 @@
             <p class="ai-welcome-tip">可以帮你管理用户、文件等</p>
           </div>
           <div v-for="(msg, idx) in aiMessages" :key="idx" :class="['ai-msg', msg.role]">
-            <img v-if="msg.role === 'assistant'" class="ai-avatar" src="https://love.mytx.fun/825771889669574656.gif" />
+            <img v-if="msg.role === 'assistant'" class="ai-avatar" :src="aiAvatarImg" />
             <div class="ai-msg-content">
               <div class="ai-msg-text" v-html="formatMessage(msg.content)"></div>
             </div>
           </div>
           <div v-if="aiLoading" class="ai-msg assistant">
-            <img class="ai-avatar" src="https://love.mytx.fun/825771889669574656.gif" />
+            <img class="ai-avatar" :src="aiAvatarImg" />
             <div class="ai-msg-content">
               <div class="ai-msg-text typing">
                 <span class="dot"></span><span class="dot"></span><span class="dot"></span>
@@ -275,11 +275,13 @@ import { Sunny, Moon, FolderOpened, ArrowDown, User, Download, ChatDotRound, Del
 import { useDark } from '@vueuse/core'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api, { adminApi } from '../api'
+import logoImg from '../assets/logo.png'
+import aiAvatarImg from '../assets/ai-avatar.jpg'
 
 const route = useRoute()
 const router = useRouter()
 const isDark = useDark()
-const defaultAvatar = 'https://love.mytx.fun/833718476714676224.jpeg'
+const defaultAvatar = logoImg
 
 // 版本检测与一键更新
 const updateInfo = ref(null)

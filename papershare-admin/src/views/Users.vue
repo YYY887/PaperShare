@@ -106,8 +106,9 @@ import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import { adminApi } from '../api'
+import logoImg from '../assets/logo.png'
 
-const defaultAvatar = 'https://love.mytx.fun/833718476714676224.jpeg'
+const defaultAvatar = logoImg
 const loading = ref(false)
 const saving = ref(false)
 const users = ref([])
