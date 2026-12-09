@@ -105,6 +105,24 @@
           </div>
         </div>
         <div class="header-right">
+          <button
+            class="update-pill"
+            :class="{ 'has-update': updateInfo?.has_update }"
+            @click="openUpdateDialog"
+            :title="updateInfo?.has_update ? `发现新版本 ${updateInfo?.latest?.version}` : '系统版本状态'"
+          >
+            <span class="update-dot" v-if="updateInfo?.has_update"></span>
+            <el-icon :size="14"><Refresh /></el-icon>
+            <span class="update-text">
+              {{
+                checkingUpdate
+                  ? '检测中...'
+                  : updateInfo?.has_update
+                    ? `新版本 ${updateInfo?.latest?.version}`
+                    : (updateInfo?.current?.version || '版本检测')
+              }}
+            </span>
+          </button>
           <button class="ai-toggle" @click="toggleAIWidget" title="AI助手">
             <img src="https://love.mytx.fun/850308971003777024.png" class="ai-icon" />
           </button>
@@ -143,6 +161,53 @@
         <router-view />
       </el-main>
     </el-container>
+
+    <!-- 版本检测与一键更新弹窗 -->
+    <el-dialog v-model="updateDialogVisible" title="系统版本与一键更新" width="480px" destroy-on-close>
+      <div v-if="updateInfo" class="update-dialog-body">
+        <div class="version-row">
+          <span class="version-label">当前版本</span>
+          <el-tag size="small" type="info">{{ updateInfo.current?.version || 'dev' }}</el-tag>
+        </div>
+        <div class="version-row">
+          <span class="version-label">最新 Release</span>
+          <el-tag v-if="updateInfo.latest" size="small" :type="updateInfo.has_update ? 'warning' : 'success'">
+            {{ updateInfo.latest.version }}
+          </el-tag>
+          <span v-else class="text-muted">暂无 Release</span>
+        </div>
+        <div class="version-row" v-if="updateInfo.latest?.published_at">
+          <span class="version-label">发布时间</span>
+          <span class="version-value">{{ new Date(updateInfo.latest.published_at).toLocaleString() }}</span>
+        </div>
+        <div v-if="updateInfo.latest?.body" class="release-notes">
+          <div class="notes-title">更新说明</div>
+          <pre class="notes-content">{{ updateInfo.latest.body }}</pre>
+        </div>
+      </div>
+      <div v-else class="text-muted" style="padding: 12px 0;">暂未获取到版本信息，请点击重新检测。</div>
+      <template #footer>
+        <div class="update-dialog-footer">
+          <el-button @click="fetchSystemUpdate(true)" :loading="checkingUpdate">重新检测</el-button>
+          <el-button
+            v-if="updateInfo?.latest?.html_url"
+            tag="a"
+            :href="updateInfo.latest.html_url"
+            target="_blank"
+          >
+            查看 Release
+          </el-button>
+          <el-button
+            v-if="updateInfo?.has_update && updateInfo?.can_deploy"
+            type="primary"
+            :loading="deployingUpdate"
+            @click="handleOneClickDeploy"
+          >
+            一键部署最新版本
+          </el-button>
+        </div>
+      </template>
+    </el-dialog>
 
     <!-- AI 悬浮窗 -->
     <div 
@@ -206,15 +271,73 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Sunny, Moon, FolderOpened, ArrowDown, User, Download, ChatDotRound, Delete, Promotion, VideoPlay, Collection, UserFilled, Tools, Bell } from '@element-plus/icons-vue'
+import { Sunny, Moon, FolderOpened, ArrowDown, User, Download, ChatDotRound, Delete, Promotion, VideoPlay, Collection, UserFilled, Tools, Bell, Refresh } from '@element-plus/icons-vue'
 import { useDark } from '@vueuse/core'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '../api'
 
 const route = useRoute()
 const router = useRouter()
 const isDark = useDark()
 const defaultAvatar = 'https://love.mytx.fun/833718476714676224.jpeg'
+
+// 版本检测与一键更新
+const updateInfo = ref(null)
+const checkingUpdate = ref(false)
+const deployingUpdate = ref(false)
+const updateDialogVisible = ref(false)
+
+const fetchSystemUpdate = async (showTip = false) => {
+  checkingUpdate.value = true
+  try {
+    const res = await api.checkSystemUpdate()
+    updateInfo.value = res.data || res
+    if (showTip) {
+      ElMessage.success(updateInfo.value?.message || '版本检测完成')
+    }
+  } catch (e) {
+    if (showTip) {
+      ElMessage.error(e?.response?.data?.detail || '检测版本失败')
+    }
+  } finally {
+    checkingUpdate.value = false
+  }
+}
+
+const openUpdateDialog = () => {
+  updateDialogVisible.value = true
+  if (!updateInfo.value) {
+    fetchSystemUpdate(false)
+  }
+}
+
+const handleOneClickDeploy = async () => {
+  const targetVer = updateInfo.value?.latest?.version || ''
+  try {
+    await ElMessageBox.confirm(
+      `确认下载并部署最新版本 ${targetVer} 吗？更新完成后服务将自动重启。`,
+      '一键部署确认',
+      { type: 'warning', confirmButtonText: '立即部署', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+
+  deployingUpdate.value = true
+  try {
+    const res = await api.deploySystemUpdate()
+    const msg = res.data?.message || res.message || `已更新至 ${targetVer}，服务正在重启...`
+    ElMessage.success(msg)
+    updateDialogVisible.value = false
+    setTimeout(() => {
+      window.location.reload()
+    }, 4500)
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.detail || '一键部署失败')
+  } finally {
+    deployingUpdate.value = false
+  }
+}
 
 // AI 悬浮窗相关
 const showAIWidget = ref(false)
@@ -227,8 +350,9 @@ const widgetPos = ref({ x: window.innerWidth - 380, y: 100 })
 const isDragging = ref(false)
 const dragOffset = ref({ x: 0, y: 0 })
 
-// 加载位置
+// 加载位置 & 自动检测版本更新
 onMounted(() => {
+  fetchSystemUpdate(false)
   const pos = localStorage.getItem('ai_widget_pos')
   if (pos) {
     try {
@@ -536,6 +660,57 @@ onUnmounted(() => {
 .theme-toggle { color: var(--el-text-color-primary); }
 .theme-toggle:hover, .ai-toggle:hover { background: var(--el-fill-color-dark); }
 .ai-icon { width: 22px; height: 22px; object-fit: contain; }
+
+.update-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--el-border-color);
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.update-pill:hover {
+  border-color: var(--el-color-primary);
+  color: var(--el-color-primary);
+}
+.update-pill.has-update {
+  border-color: var(--el-color-warning);
+  background: var(--el-color-warning-light-9);
+  color: var(--el-color-warning-dark-2);
+  font-weight: 500;
+}
+.update-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--el-color-danger);
+}
+.update-dialog-body { display: flex; flex-direction: column; gap: 12px; }
+.version-row { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
+.version-label { color: var(--el-text-color-secondary); }
+.version-value { color: var(--el-text-color-primary); }
+.release-notes { margin-top: 4px; }
+.notes-title { font-size: 12px; color: var(--el-text-color-secondary); margin-bottom: 6px; }
+.notes-content {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 200px;
+  overflow-y: auto;
+  border-radius: 8px;
+  background: var(--el-fill-color-light);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.update-dialog-footer { display: flex; justify-content: flex-end; gap: 8px; }
 
 .user-dropdown { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 4px 8px; border-radius: 6px; transition: background 0.2s; }
 .user-dropdown:hover { background: var(--el-fill-color); }

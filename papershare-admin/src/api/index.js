@@ -67,6 +67,9 @@ export const adminApi = {
   // 广告相关
   getAdStats: () => api.get('/ads/admin/stats'),
   getAdRecords: params => api.get('/ads/admin/records', { params }),
+  // 系统版本检测与一键更新
+  checkSystemUpdate: () => api.get('/admin/system/update-check'),
+  deploySystemUpdate: () => api.post('/admin/system/update-deploy', null, { timeout: 180000 }),
   // AI聊天
   aiChat: (message, history = []) => api.post('/admin/ai-chat', { message, history }),
   aiChatWithFile: (formData, message = '') => {

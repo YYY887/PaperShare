@@ -180,9 +180,57 @@ flowchart LR
     "build_time": "2026-12-09T06:32:00Z"
   }
   ```
-- **开启自动部署到服务器**：在 GitHub 仓库 `Settings -> Secrets and variables -> Actions` 中配置：
-  - **Variables**：`ENABLE_AUTO_DEPLOY=true`、`DEPLOY_PATH`（默认 `/opt/papershare`）
-  - **Secrets**：`DEPLOY_HOST`、`DEPLOY_USER`、`DEPLOY_SSH_KEY`（可选 `DEPLOY_PORT`，默认 `22`）
+
+### Fork 后配置自动部署流水线（完整步骤）
+
+如果你 **Fork** 了本项目，想在每次 `git push` 后自动打包并部署到自己的服务器，按以下 4 步配置即可：
+
+#### 1. Fork 仓库并确认权限
+1. 点击右上角 **Fork** 将仓库复制到自己的 GitHub 账号下。
+2. 如果需要使用管理后台的「版本检测与一键更新」功能，记得在服务器的 `papershare-backend/.env` 中配置你自己的仓库名：
+   ```env
+   GITHUB_REPO=你的GitHub用户名/PaperShare
+   ```
+
+#### 2. 服务器环境初始化（仅首次）
+1. 在服务器上安装 `uv`、Python `>= 3.10`、MySQL `>= 8.0`（提前创建空数据库）以及可选的 `libreoffice`。
+2. 创建部署目录并提前放好生产环境配置 `.env`：
+   ```bash
+   mkdir -p /opt/papershare/papershare-backend
+   # 将 .env.example 内容填好后保存为 /opt/papershare/papershare-backend/.env
+   ```
+3. 生成用于 CI/CD 免密登录的 SSH 密钥对（如已有可跳过）：
+   ```bash
+   ssh-keygen -t ed25519 -C "github-actions-deploy" -f ~/.ssh/papershare_deploy -N ""
+   cat ~/.ssh/papershare_deploy.pub >> ~/.ssh/authorized_keys
+   chmod 600 ~/.ssh/authorized_keys
+   # 查看私钥内容（下一步填入 GitHub Secrets 的 DEPLOY_SSH_KEY）
+   cat ~/.ssh/papershare_deploy
+   ```
+
+#### 3. 在 GitHub 仓库配置 Variables 与 Secrets
+打开自己 Fork 后的仓库页面：**`Settings` → `Secrets and variables` → `Actions`**：
+
+- **Variables**（切换到 `Variables` 标签页 → `New repository variable`）：
+
+| 变量名 | 必填 | 示例值 | 说明 |
+| :--- | :---: | :--- | :--- |
+| `ENABLE_AUTO_DEPLOY` | 是 | `true` | 设为 `true` 才会执行自动上传和重启服务器；不设或为其他值时仅构建 Release |
+| `DEPLOY_PATH` | 否 | `/opt/papershare` | 服务器部署根目录（默认 `/opt/papershare`） |
+
+- **Secrets**（切换到 `Secrets` 标签页 → `New repository secret`）：
+
+| Secret 名称 | 必填 | 示例值 | 说明 |
+| :--- | :---: | :--- | :--- |
+| `DEPLOY_HOST` | 是 | `1.2.3.4` 或 `your.domain.com` | 目标服务器公网 IP 或域名 |
+| `DEPLOY_USER` | 是 | `root` | SSH 登录用户名 |
+| `DEPLOY_SSH_KEY` | 是 | `-----BEGIN OPENSSH PRIVATE KEY----- ...` | 第 2 步生成的**私钥全文**（包含首尾 `BEGIN/END` 行） |
+| `DEPLOY_PORT` | 否 | `22` | SSH 端口号（默认 `22`） |
+
+#### 4. 触发部署与版本验收
+- **自动触发**：向 `main` 分支 `git push` 或推送 `v*` 标签，也可在 GitHub `Actions` 页面点击 `Run workflow` 手动触发。
+- **查看状态**：流水线执行完成后，在 **Actions Summary** 可看到本次版本号、挂载与部署状态；访问 `http://你的域名:8020/health` 可确认线上版本号已更新。
+- **后台一键热更新**：除 CI/CD 自动推送外，后续也可以直接在**管理后台右上角**点击版本检测胶囊按钮，一键拉取最新 GitHub Release 并重启服务。
 
 ---
 

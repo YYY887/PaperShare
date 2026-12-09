@@ -74,6 +74,9 @@ class Settings(BaseSettings):
     INIT_ADMIN_USERNAME: str = ""
     INIT_ADMIN_PASSWORD: str = ""
     INIT_ADMIN_EMAIL: str = "admin@example.com"
+
+    # GitHub Release 自动更新仓库
+    GITHUB_REPO: str = "YYY887/PaperShare"
     
     class Config:
         env_file = str(BASE_DIR / ".env")

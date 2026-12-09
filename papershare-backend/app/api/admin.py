@@ -1577,6 +1577,193 @@ async def ai_chat(
         raise HTTPException(status_code=500, detail=f"AI服务异常: {str(e)}")
 
 
+# ========== 系统版本检测与一键更新 ==========
+
+def _read_local_version() -> dict:
+    from pathlib import Path
+    import json
+    from app.core.config import BASE_DIR
+
+    version_file = Path(BASE_DIR) / "version.json"
+    info = {"version": "dev", "commit": "", "branch": "", "build_time": ""}
+    if version_file.exists():
+        try:
+            data = json.loads(version_file.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                info.update(data)
+        except Exception:
+            pass
+    return info
+
+
+async def _fetch_latest_github_release() -> dict:
+    repo = (getattr(settings, "GITHUB_REPO", "") or "YYY887/PaperShare").strip()
+    url = f"https://api.github.com/repos/{repo}/releases/latest"
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "PaperShare-Updater/1.0",
+    }
+    async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+        resp = await client.get(url, headers=headers)
+        if resp.status_code == 404:
+            return {"repo": repo, "latest": None}
+        if resp.status_code != 200:
+            raise HTTPException(
+                status_code=502,
+                detail=f"GitHub Release 查询失败 (HTTP {resp.status_code})",
+            )
+        rel = resp.json()
+
+    assets = rel.get("assets") or []
+    tar_asset = next(
+        (a for a in assets if str(a.get("name", "")).endswith(".tar.gz")),
+        None,
+    )
+    return {
+        "repo": repo,
+        "latest": {
+            "version": rel.get("tag_name") or "",
+            "name": rel.get("name") or rel.get("tag_name") or "",
+            "published_at": rel.get("published_at") or "",
+            "html_url": rel.get("html_url") or "",
+            "body": rel.get("body") or "",
+            "asset_name": tar_asset.get("name") if tar_asset else "",
+            "asset_url": tar_asset.get("browser_download_url") if tar_asset else "",
+        },
+    }
+
+
+@router.get("/system/update-check")
+async def check_system_update(admin: User = Depends(get_admin_user)):
+    """检查当前运行版本与 GitHub 最新 Release 是否一致。"""
+    current = _read_local_version()
+    release_info = await _fetch_latest_github_release()
+    latest = release_info["latest"]
+
+    if not latest or not latest.get("version"):
+        return {
+            "repo": release_info["repo"],
+            "current": current,
+            "latest": None,
+            "has_update": False,
+            "can_deploy": False,
+            "message": "暂未检测到 GitHub Release 发行版",
+        }
+
+    current_ver = (current.get("version") or "dev").strip()
+    latest_ver = latest["version"].strip()
+    has_update = current_ver != latest_ver
+
+    return {
+        "repo": release_info["repo"],
+        "current": current,
+        "latest": latest,
+        "has_update": has_update,
+        "can_deploy": bool(latest.get("asset_url")),
+        "message": f"发现新版本 {latest_ver}" if has_update else "当前已是最新版本",
+    }
+
+
+def _schedule_process_restart():
+    """延迟触发服务重启，确保当前 HTTP 响应先返回给前端。"""
+    import os
+    import sys
+    import threading
+    import subprocess
+    from pathlib import Path
+    from app.core.config import BASE_DIR
+
+    def _restart():
+        import time
+        time.sleep(1.2)
+        base_dir = Path(BASE_DIR)
+        manage_sh = base_dir / "manage.sh"
+        if os.name != "nt" and manage_sh.exists():
+            subprocess.Popen(["bash", str(manage_sh), "restart"], cwd=str(base_dir))
+            return
+        os.execv(sys.executable, [sys.executable, str(base_dir / "main.py")])
+
+    threading.Thread(target=_restart, daemon=True).start()
+
+
+@router.post("/system/update-deploy")
+async def deploy_latest_release(admin: User = Depends(get_admin_user)):
+    """一键下载最新 GitHub Release 部署包，覆盖更新代码与静态产物并重启服务。"""
+    import shutil
+    import tarfile
+    import tempfile
+    from pathlib import Path
+    from app.core.config import BASE_DIR
+
+    release_info = await _fetch_latest_github_release()
+    latest = release_info["latest"]
+    if not latest or not latest.get("asset_url"):
+        raise HTTPException(status_code=400, detail="最新 Release 中未找到可部署的 .tar.gz 包")
+
+    asset_url = latest["asset_url"]
+    latest_ver = latest["version"]
+    base_dir = Path(BASE_DIR).resolve()
+
+    skip_prefixes = (
+        ".env",
+        ".venv",
+        ".uv-cache",
+        "static/uploads",
+        "static/previews",
+        "papershare.pid",
+        "papershare.log",
+        ".qiniu_pythonsdk_hostscache.json",
+    )
+
+    try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            archive_path = tmp_path / (latest.get("asset_name") or "release.tar.gz")
+
+            async with httpx.AsyncClient(timeout=120.0, follow_redirects=True) as client:
+                resp = await client.get(
+                    asset_url,
+                    headers={"User-Agent": "PaperShare-Updater/1.0"},
+                )
+                if resp.status_code != 200:
+                    raise HTTPException(
+                        status_code=502,
+                        detail=f"下载部署包失败 (HTTP {resp.status_code})",
+                    )
+                archive_path.write_bytes(resp.content)
+
+            extract_dir = tmp_path / "extracted"
+            extract_dir.mkdir(parents=True, exist_ok=True)
+            with tarfile.open(archive_path, "r:gz") as tf:
+                tf.extractall(extract_dir)
+
+            src_backend = extract_dir / "papershare-backend"
+            if not src_backend.exists():
+                raise HTTPException(status_code=400, detail="部署包结构异常：缺少 papershare-backend 目录")
+
+            for item in src_backend.rglob("*"):
+                rel = item.relative_to(src_backend).as_posix()
+                if any(rel == p or rel.startswith(p + "/") for p in skip_prefixes):
+                    continue
+                target = base_dir / rel
+                if item.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(item, target)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"一键更新失败: {e}")
+
+    _schedule_process_restart()
+    return {
+        "success": True,
+        "version": latest_ver,
+        "message": f"已更新至 {latest_ver}，服务正在重启...",
+    }
+
+
 FILE_ANALYSIS_PROMPT = """你是"资料小助手"，一个专业的学习资料分析助手。
 
 用户上传了一个文件，请分析这个文件的内容并给出有价值的信息。
@@ -1702,3 +1889,190 @@ async def ai_chat_with_file(
         raise HTTPException(status_code=500, detail="AI服务响应超时")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"AI服务异常: {str(e)}")
+
+
+# ========== 系统版本检测与一键更新 ==========
+
+def _read_local_version() -> dict:
+    from pathlib import Path
+    import json
+    from app.core.config import BASE_DIR
+
+    version_file = Path(BASE_DIR) / "version.json"
+    info = {"version": "dev", "commit": "", "branch": "", "build_time": ""}
+    if version_file.exists():
+        try:
+            data = json.loads(version_file.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                info.update(data)
+        except Exception:
+            pass
+    return info
+
+
+async def _fetch_latest_github_release() -> dict:
+    repo = (getattr(settings, "GITHUB_REPO", "") or "YYY887/PaperShare").strip()
+    url = f"https://api.github.com/repos/{repo}/releases/latest"
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "PaperShare-Updater/1.0",
+    }
+    async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+        resp = await client.get(url, headers=headers)
+        if resp.status_code == 404:
+            return {"repo": repo, "latest": None}
+        if resp.status_code != 200:
+            raise HTTPException(
+                status_code=502,
+                detail=f"GitHub Release 查询失败 (HTTP {resp.status_code})",
+            )
+        rel = resp.json()
+
+    assets = rel.get("assets") or []
+    tar_asset = next(
+        (a for a in assets if str(a.get("name", "")).endswith(".tar.gz")),
+        None,
+    )
+    return {
+        "repo": repo,
+        "latest": {
+            "version": rel.get("tag_name") or "",
+            "name": rel.get("name") or rel.get("tag_name") or "",
+            "published_at": rel.get("published_at") or "",
+            "html_url": rel.get("html_url") or "",
+            "body": rel.get("body") or "",
+            "asset_name": tar_asset.get("name") if tar_asset else "",
+            "asset_url": tar_asset.get("browser_download_url") if tar_asset else "",
+        },
+    }
+
+
+@router.get("/system/update-check")
+async def check_system_update(admin: User = Depends(get_admin_user)):
+    """检查当前运行版本与 GitHub 最新 Release 是否一致。"""
+    current = _read_local_version()
+    release_info = await _fetch_latest_github_release()
+    latest = release_info["latest"]
+
+    if not latest or not latest.get("version"):
+        return {
+            "repo": release_info["repo"],
+            "current": current,
+            "latest": None,
+            "has_update": False,
+            "can_deploy": False,
+            "message": "暂未检测到 GitHub Release 发行版",
+        }
+
+    current_ver = (current.get("version") or "dev").strip()
+    latest_ver = latest["version"].strip()
+    has_update = current_ver != latest_ver
+
+    return {
+        "repo": release_info["repo"],
+        "current": current,
+        "latest": latest,
+        "has_update": has_update,
+        "can_deploy": bool(latest.get("asset_url")),
+        "message": f"发现新版本 {latest_ver}" if has_update else "当前已是最新版本",
+    }
+
+
+def _schedule_process_restart():
+    """延迟触发服务重启，确保当前 HTTP 响应先返回给前端。"""
+    import os
+    import sys
+    import threading
+    import subprocess
+    from pathlib import Path
+    from app.core.config import BASE_DIR
+
+    def _restart():
+        import time
+        time.sleep(1.2)
+        base_dir = Path(BASE_DIR)
+        manage_sh = base_dir / "manage.sh"
+        if os.name != "nt" and manage_sh.exists():
+            subprocess.Popen(["bash", str(manage_sh), "restart"], cwd=str(base_dir))
+            return
+        os.execv(sys.executable, [sys.executable, str(base_dir / "main.py")])
+
+    threading.Thread(target=_restart, daemon=True).start()
+
+
+@router.post("/system/update-deploy")
+async def deploy_latest_release(admin: User = Depends(get_admin_user)):
+    """一键下载最新 GitHub Release 部署包，覆盖更新代码与静态产物并重启服务。"""
+    import shutil
+    import tarfile
+    import tempfile
+    from pathlib import Path
+    from app.core.config import BASE_DIR
+
+    release_info = await _fetch_latest_github_release()
+    latest = release_info["latest"]
+    if not latest or not latest.get("asset_url"):
+        raise HTTPException(status_code=400, detail="最新 Release 中未找到可部署的 .tar.gz 包")
+
+    asset_url = latest["asset_url"]
+    latest_ver = latest["version"]
+    base_dir = Path(BASE_DIR).resolve()
+
+    skip_prefixes = (
+        ".env",
+        ".venv",
+        ".uv-cache",
+        "static/uploads",
+        "static/previews",
+        "papershare.pid",
+        "papershare.log",
+        ".qiniu_pythonsdk_hostscache.json",
+    )
+
+    try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            archive_path = tmp_path / (latest.get("asset_name") or "release.tar.gz")
+
+            async with httpx.AsyncClient(timeout=120.0, follow_redirects=True) as client:
+                resp = await client.get(
+                    asset_url,
+                    headers={"User-Agent": "PaperShare-Updater/1.0"},
+                )
+                if resp.status_code != 200:
+                    raise HTTPException(
+                        status_code=502,
+                        detail=f"下载部署包失败 (HTTP {resp.status_code})",
+                    )
+                archive_path.write_bytes(resp.content)
+
+            extract_dir = tmp_path / "extracted"
+            extract_dir.mkdir(parents=True, exist_ok=True)
+            with tarfile.open(archive_path, "r:gz") as tf:
+                tf.extractall(extract_dir)
+
+            src_backend = extract_dir / "papershare-backend"
+            if not src_backend.exists():
+                raise HTTPException(status_code=400, detail="部署包结构异常：缺少 papershare-backend 目录")
+
+            for item in src_backend.rglob("*"):
+                rel = item.relative_to(src_backend).as_posix()
+                if any(rel == p or rel.startswith(p + "/") for p in skip_prefixes):
+                    continue
+                target = base_dir / rel
+                if item.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(item, target)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"一键更新失败: {e}")
+
+    _schedule_process_restart()
+    return {
+        "success": True,
+        "version": latest_ver,
+        "message": f"已更新至 {latest_ver}，服务正在重启...",
+    }
