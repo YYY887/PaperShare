@@ -1492,7 +1492,7 @@ async def preview_file_cover_image(
             cover_path,
             media_type="image/png",
             headers={
-                "Cache-Control": "public, max-age=3600",
+                "Cache-Control": "public, max-age=86400",
                 "X-Cover-Cache": "hit",
             },
         )
@@ -1504,7 +1504,7 @@ async def preview_file_cover_image(
                 cover_path,
                 media_type="image/png",
                 headers={
-                    "Cache-Control": "public, max-age=3600",
+                    "Cache-Control": "public, max-age=86400",
                     "X-Cover-Cache": "hit",
                 },
             )
@@ -1520,7 +1520,7 @@ async def preview_file_cover_image(
                     io.BytesIO(remote_cover),
                     media_type="image/png",
                     headers={
-                        "Cache-Control": "public, max-age=3600",
+                        "Cache-Control": "public, max-age=86400",
                         "X-Cover-Cache": "bucket-hit",
                     },
                 )
@@ -1542,7 +1542,7 @@ async def preview_file_cover_image(
             io.BytesIO(png_bytes),
             media_type="image/png",
             headers={
-                "Cache-Control": "public, max-age=3600",
+                "Cache-Control": "public, max-age=86400",
                 "X-Cover-Cache": "miss",
             },
         )

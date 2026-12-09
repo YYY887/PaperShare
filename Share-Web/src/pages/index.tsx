@@ -87,16 +87,13 @@ function FileCoverThumb({
   className?: string;
   iconSize?: number;
 }) {
-  // 优先直连七牛云 CDN cover_url，缺失时再回退后端 /cover 生成
-  const [stage, setStage] = useState<"direct" | "api" | "icon">(
-    file.cover_url ? "direct" : "api",
-  );
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    setStage(file.cover_url ? "direct" : "api");
-  }, [file.id, file.cover_url]);
+    setFailed(false);
+  }, [file.id]);
 
-  if (stage === "icon") {
+  if (failed) {
     return (
       <div className={`flex items-center justify-center bg-default-50/70 dark:bg-default-100/10 ${className || ""}`}>
         <FileIcon
@@ -109,15 +106,13 @@ function FileCoverThumb({
     );
   }
 
-  const src = stage === "direct" && file.cover_url ? file.cover_url : getFileCoverUrl(file.id);
-
   return (
     <img
       alt={getDisplayFileName(file.name, file.file_type)}
       className={`bg-white object-cover object-top dark:brightness-[0.94] ${className || ""}`}
       loading="lazy"
-      src={src}
-      onError={() => setStage((prev) => (prev === "direct" ? "api" : "icon"))}
+      src={getFileCoverUrl(file.id)}
+      onError={() => setFailed(true)}
     />
   );
 }
