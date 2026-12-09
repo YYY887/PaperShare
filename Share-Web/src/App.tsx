@@ -19,6 +19,7 @@ import ProfilePointsPage from "@/pages/profile/points";
 import ProfileRankingPage from "@/pages/profile/ranking";
 import ProfileSettingsPage from "@/pages/profile/settings";
 import { PageLoader } from "@/components/page-loader";
+import { WechatBrowserTip } from "@/components/wechat-browser-tip";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -40,7 +41,9 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 function App() {
   return (
-    <Routes>
+    <>
+      <WechatBrowserTip />
+      <Routes>
       <Route element={<LoginPage />} path="/login" />
       <Route element={<IndexPage />} path="/" />
       <Route element={<FileDetailPage />} path="/file/:id" />
@@ -142,6 +145,7 @@ function App() {
         path="/match"
       />
     </Routes>
+    </>
   );
 }
 
