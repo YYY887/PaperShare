@@ -583,14 +583,8 @@ async def delete_file(
     if not file:
         raise HTTPException(status_code=404, detail="文件不存在")
     
-    # 删除相关记录
-    await db.execute(delete(DownloadRecord).where(DownloadRecord.file_id == file_id))
-    await db.execute(delete(PointRecord).where(PointRecord.related_file_id == file_id))
-    
-    # 删除七牛云文件
-    qiniu_client.delete_file(file.qiniu_key)
-    
-    await db.delete(file)
+    from app.api.files import delete_file_completely
+    await delete_file_completely(db, file)
     await db.commit()
     return {"success": True}
 
@@ -1002,11 +996,8 @@ async def execute_action_new(action: str, params: dict, db: AsyncSession):
         if not file:
             return f"错误：文件ID {file_id} 不存在"
         file_name = file.name
-        await db.execute(delete(DownloadRecord).where(DownloadRecord.file_id == file_id))
-        await db.execute(delete(PointRecord).where(PointRecord.related_file_id == file_id))
-        if file.qiniu_key:
-            qiniu_client.delete_file(file.qiniu_key)
-        await db.delete(file)
+        from app.api.files import delete_file_completely
+        await delete_file_completely(db, file)
         await db.commit()
         return f"已删除文件: {file_name}(ID:{file_id})"
     
@@ -1406,10 +1397,8 @@ async def execute_tool(tool_name: str, arguments: dict, db: AsyncSession):
         if not file:
             return {"success": False, "error": f"文件ID {file_id} 不存在"}
         file_name = file.name
-        await db.execute(delete(DownloadRecord).where(DownloadRecord.file_id == file_id))
-        await db.execute(delete(PointRecord).where(PointRecord.related_file_id == file_id))
-        qiniu_client.delete_file(file.qiniu_key)
-        await db.delete(file)
+        from app.api.files import delete_file_completely
+        await delete_file_completely(db, file)
         await db.commit()
         return {"success": True, "message": f"已删除文件: {file_name}(ID:{file_id})"}
     

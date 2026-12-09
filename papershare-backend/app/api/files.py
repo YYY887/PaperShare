@@ -858,6 +858,33 @@ async def download_file(
         "is_new_download": not already_downloaded  # 是否首次下载
     }
 
+async def delete_file_completely(db: AsyncSession, file: File) -> None:
+    """删除文件及其所有关联记录（点赞、评论、下载记录、积分记录）和存储/缓存文件。"""
+    from pathlib import Path
+    from app.models.comment import Comment
+
+    file_id = file.id
+    await db.execute(delete(Like).where(Like.file_id == file_id))
+    await db.execute(delete(Comment).where(Comment.file_id == file_id))
+    await db.execute(delete(DownloadRecord).where(DownloadRecord.file_id == file_id))
+    await db.execute(delete(PointRecord).where(PointRecord.related_file_id == file_id))
+
+    if file.qiniu_key:
+        qiniu_client.delete_file(file.qiniu_key)
+
+    try:
+        preview_dir = Path(__file__).resolve().parent.parent.parent / "static" / "previews"
+        for cache_name in (f"preview-{file_id}.pdf", f"cover-{file_id}.png"):
+            cache_path = preview_dir / cache_name
+            if cache_path.exists():
+                cache_path.unlink()
+            qiniu_client.delete_file(f"缓存图/{cache_name}")
+    except Exception:
+        pass
+
+    await db.delete(file)
+
+
 @router.delete("/{file_id}")
 async def delete_file(
     file_id: int,
@@ -873,36 +900,11 @@ async def delete_file(
     
     if file.uploader_id != current_user.id and not current_user.is_admin:
         raise HTTPException(status_code=403, detail="无权删除此文件")
-    
-    # 先删除相关的下载记录
-    await db.execute(delete(DownloadRecord).where(DownloadRecord.file_id == file_id))
-    
-    # 删除相关的积分记录
-    await db.execute(delete(PointRecord).where(PointRecord.related_file_id == file_id))
-    
-    qiniu_client.delete_file(file.qiniu_key)
-    # 删除预览与封面缓存（本地磁盘 + 存储桶 缓存图/ 目录）
-    try:
-        from pathlib import Path
 
-        preview_dir = (
-            Path(__file__).resolve().parent.parent.parent
-            / "static"
-            / "previews"
-        )
-        for cache_name in (f"preview-{file_id}.pdf", f"cover-{file_id}.png"):
-            cache_path = preview_dir / cache_name
-            if cache_path.exists():
-                cache_path.unlink()
-            qiniu_client.delete_file(f"缓存图/{cache_name}")
-    except Exception:
-        pass
-
-    await db.delete(file)
+    await delete_file_completely(db, file)
     await db.commit()
     
     return {"success": True, "message": "文件已删除"}
-    return {"success": True}
 
 
 def _register_cjk_font() -> str:
