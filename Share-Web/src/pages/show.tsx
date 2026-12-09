@@ -87,6 +87,7 @@ description: 通过 PaperShare MCP 检索校园学习资料、详情元数据与
 | \`get_material_detail\` | \`mcp_token\`（必填）, \`file_id\`（必填） | 获取单份资料详情、大小、封面与链接 |
 | \`get_platform_stats\` | \`mcp_token\`（必填） | 获取平台已审核资料总量、累计下载与热门资料 |
 | \`get_my_profile\` | \`mcp_token\`（必填） | 查询当前用户积分、今日剩余上传额度与最近上传 |
+| \`download_material\` | \`mcp_token\`（必填）, \`file_id\`（必填） | 获取指定资料的签名下载直链（遵循积分/限免与限流规则） |
 
 ## 4. 检索与回复规范
 
@@ -98,7 +99,8 @@ const MCP_TOOLS = [
   "list_categories",
   "search_materials",
   "get_material_detail",
-  "get_platform_stats",
+  "download_material",
+  "get_my_profile",
 ];
 const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 

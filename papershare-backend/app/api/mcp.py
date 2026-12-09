@@ -158,6 +158,24 @@ MCP_TOOLS: List[Dict[str, Any]] = [
             "required": ["mcp_token"],
         },
     },
+    {
+        "name": "download_material",
+        "description": "凭 24 小时授权凭证获取指定资料的签名下载直链（复用站内积分/限免开关与 5 分钟 5 次限流规则）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mcp_token": {
+                    "type": "string",
+                    "description": "通过 check_auth_status 获得的 24 小时授权凭证",
+                },
+                "file_id": {
+                    "type": "integer",
+                    "description": "要下载的资料 ID",
+                },
+            },
+            "required": ["mcp_token", "file_id"],
+        },
+    },
 ]
 
 
@@ -399,6 +417,34 @@ async def _exec_tool(
                 }
                 for f in recent_rows
             ],
+        }
+
+    if name == "download_material":
+        try:
+            file_id = int(args["file_id"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("缺少或无效的 file_id 参数")
+
+        user = await db.scalar(select(User).where(User.id == authed_user_id))
+        if not user or not user.is_active:
+            raise ValueError("用户不存在或已停用")
+
+        from app.api.files import download_file
+
+        try:
+            res = await download_file(file_id=file_id, db=db, current_user=user)
+        except HTTPException as exc:
+            raise ValueError(str(exc.detail))
+
+        dl_url = str(res.get("download_url") or "")
+        if dl_url.startswith("/"):
+            dl_url = f"{base_url.rstrip('/')}{dl_url}"
+
+        return {
+            "file_id": file_id,
+            "download_url": dl_url,
+            "remaining_points": res.get("remaining_points"),
+            "is_new_download": res.get("is_new_download"),
         }
 
     raise ValueError(f"未知工具: {name}")
