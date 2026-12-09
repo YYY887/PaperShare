@@ -133,6 +133,8 @@ async def process_ai_review(file_id: int, filename: str, description: str, categ
                 file.reviewed_at = datetime.utcnow()
                 await db.commit()
                 print(f"AI审核完成: {filename} -> {file.status}, 原因: {reason}, 摘要: {summary}")
+                if file.status == "approved":
+                    await pregenerate_preview_and_cover(file.id)
     except Exception as e:
         print(f"AI审核异常: {e}")
 
@@ -867,18 +869,19 @@ async def delete_file(
     await db.execute(delete(PointRecord).where(PointRecord.related_file_id == file_id))
     
     qiniu_client.delete_file(file.qiniu_key)
-    # 删除预览缓存
+    # 删除预览与封面缓存
     try:
         from pathlib import Path
 
-        cache_path = (
+        preview_dir = (
             Path(__file__).resolve().parent.parent.parent
             / "static"
             / "previews"
-            / f"preview-{file_id}.pdf"
         )
-        if cache_path.exists():
-            cache_path.unlink()
+        for cache_name in (f"preview-{file_id}.pdf", f"cover-{file_id}.png"):
+            cache_path = preview_dir / cache_name
+            if cache_path.exists():
+                cache_path.unlink()
     except Exception:
         pass
 
@@ -1110,49 +1113,11 @@ def _render_docx_first_page_fallback(ext: str, content: bytes, name: str) -> byt
         return tmp_buf.getvalue()
 
 
-@router.get("/{file_id}/preview")
-async def preview_file_first_page(
-    file_id: int,
-    db: AsyncSession = Depends(get_db),
-):
-    """生成文件首页预览（PDF 返回单页 PDF，Word 转首页 PDF），不消耗积分。
-
-    生成后会缓存到 static/previews/preview-{file_id}.pdf，
-    后续请求若缓存有效（文件未更新）直接返回缓存。
-    """
-    import io
-    from pathlib import Path
-
-    result = await db.execute(select(File).where(File.id == file_id))
-    file = result.scalar_one_or_none()
-
-    if not file:
-        raise HTTPException(status_code=404, detail="文件不存在")
-    if file.status != "approved":
-        raise HTTPException(status_code=403, detail="文件未通过审核")
-
-    # 缓存目录
-    cache_dir = Path(__file__).resolve().parent.parent.parent / "static" / "previews"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    cache_path = cache_dir / f"preview-{file_id}.pdf"
-
-    # 缓存有效性：以原文件 updated_at / created_at 的时间戳作为 mtime 比对依据
-    file_ts = (
-        file.updated_at or file.created_at
-    )
-    file_ts_epoch = file_ts.timestamp() if file_ts else 0
-
+async def _get_or_create_preview_pdf_bytes(file: File, cache_dir, file_ts_epoch: float) -> tuple[bytes, bool]:
+    """获取或生成单页 PDF 预览字节，返回 (pdf_bytes, cache_hit)。"""
+    cache_path = cache_dir / f"preview-{file.id}.pdf"
     if cache_path.exists() and cache_path.stat().st_mtime >= file_ts_epoch - 1:
-        # 命中缓存
-        return StreamingResponse(
-            cache_path.open("rb"),
-            media_type="application/pdf",
-            headers={
-                "Content-Disposition": f'inline; filename="preview-{file_id}.pdf"',
-                "Cache-Control": "private, max-age=3600",
-                "X-Preview-Cache": "hit",
-            },
-        )
+        return cache_path.read_bytes(), True
 
     # 拉取原文件
     if qiniu_client.is_local:
@@ -1179,13 +1144,11 @@ async def preview_file_first_page(
     if not ext and "." in name:
         ext = name.rsplit(".", 1)[-1].lower()
     if not ext:
-        # 从 MIME 类型粗略判断
         if "pdf" in file_type:
             ext = "pdf"
         elif "wordprocessingml" in file_type or "msword" in file_type:
             ext = "docx"
 
-    # 生成单页 PDF（最终保存到 cache_path 后再返回）
     final_bytes: bytes = b""
     try:
         if ext == "pdf":
@@ -1201,7 +1164,7 @@ async def preview_file_first_page(
             src.close()
 
         elif ext in ("doc", "docx"):
-            # 优先尝试 LibreOffice (soffice) 直接转换为 PDF（保真度最高）
+            from pathlib import Path
             converted_pdf: bytes | None = None
             try:
                 import shutil
@@ -1218,9 +1181,6 @@ async def preview_file_first_page(
                         src_path.write_bytes(content)
                         profile_dir.mkdir(parents=True, exist_ok=True)
 
-                        # LibreOffice 在无头环境中经常把 Windows 中文字体替换成
-                        # 不含 CJK 字形的字体，导致中文方块或乱码。这里为本次转换
-                        # 提供独立 fontconfig 规则，把常见中文字体统一兜底到文泉驿。
                         fonts_conf.write_text(
                             """<?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
@@ -1291,7 +1251,6 @@ async def preview_file_first_page(
                 print(f"[preview] libreoffice convert failed: {conv_err}")
 
             if converted_pdf:
-                # 用 pymupdf 抽取第 1 页
                 import pymupdf  # type: ignore
 
                 src = pymupdf.open(stream=converted_pdf, filetype="pdf")
@@ -1302,14 +1261,12 @@ async def preview_file_first_page(
                     out.close()
                 src.close()
 
-            # LibreOffice 不可用或失败 → 走 python-docx + reportlab
             if not final_bytes:
                 final_bytes = _render_docx_first_page_fallback(
                     ext=ext, content=content, name=name
                 )
 
         else:
-            # 其它类型：返回 415，让前端走原始预览或提示
             raise HTTPException(
                 status_code=415, detail=f"暂不支持 {ext} 格式的首页预览"
             )
@@ -1317,29 +1274,144 @@ async def preview_file_first_page(
         if not final_bytes:
             raise HTTPException(status_code=500, detail="生成预览失败：内容为空")
 
-        # 写入缓存（容错：写失败不影响返回）
         try:
             cache_path.write_bytes(final_bytes)
         except Exception as cache_err:
-            print(f"[preview] cache write failed file_id={file_id} err={cache_err}")
+            print(f"[preview] cache write failed file_id={file.id} err={cache_err}")
 
-        return StreamingResponse(
-            io.BytesIO(final_bytes),
-            media_type="application/pdf",
-            headers={
-                "Content-Disposition": f'inline; filename="preview-{file_id}.pdf"',
-                "Cache-Control": "private, max-age=3600",
-                "X-Preview-Cache": "miss",
-            },
-        )
+        return final_bytes, False
 
     except HTTPException:
         raise
     except Exception as e:
         import traceback
-        print(f"[preview] file_id={file_id} ext={ext} err={e}")
+        print(f"[preview] file_id={file.id} ext={ext} err={e}")
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"生成预览失败: {e}")
+
+
+async def pregenerate_preview_and_cover(file_id: int) -> None:
+    """后台预生成单页 PDF 预览和 PNG 封面图（审核通过后自动触发）。"""
+    from pathlib import Path
+    import pymupdf  # type: ignore
+    from app.core.database import async_session_maker
+
+    try:
+        async with async_session_maker() as db:
+            result = await db.execute(select(File).where(File.id == file_id))
+            file = result.scalar_one_or_none()
+            if not file or file.status != "approved":
+                return
+
+            cache_dir = Path(__file__).resolve().parent.parent.parent / "static" / "previews"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            file_ts = file.updated_at or file.created_at
+            file_ts_epoch = file_ts.timestamp() if file_ts else 0
+
+            pdf_bytes, _ = await _get_or_create_preview_pdf_bytes(file, cache_dir, file_ts_epoch)
+            cover_path = cache_dir / f"cover-{file_id}.png"
+            if not cover_path.exists() or cover_path.stat().st_mtime < file_ts_epoch - 1:
+                doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+                if doc.page_count > 0:
+                    pix = doc[0].get_pixmap(matrix=pymupdf.Matrix(1.2, 1.2), alpha=False)
+                    cover_path.write_bytes(pix.tobytes("png"))
+                doc.close()
+            print(f"✓ 已自动生成预览与封面缓存: file_id={file_id}")
+    except Exception as e:
+        print(f"[preview] 自动预生成失败 file_id={file_id}: {e}")
+
+
+@router.get("/{file_id}/preview")
+async def preview_file_first_page(
+    file_id: int,
+    db: AsyncSession = Depends(get_db),
+):
+    """生成文件首页预览（PDF 返回单页 PDF，Word 转首页 PDF），不消耗积分。"""
+    import io
+    from pathlib import Path
+
+    result = await db.execute(select(File).where(File.id == file_id))
+    file = result.scalar_one_or_none()
+
+    if not file:
+        raise HTTPException(status_code=404, detail="文件不存在")
+    if file.status != "approved":
+        raise HTTPException(status_code=403, detail="文件未通过审核")
+
+    cache_dir = Path(__file__).resolve().parent.parent.parent / "static" / "previews"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    file_ts = file.updated_at or file.created_at
+    file_ts_epoch = file_ts.timestamp() if file_ts else 0
+
+    final_bytes, cache_hit = await _get_or_create_preview_pdf_bytes(file, cache_dir, file_ts_epoch)
+    return StreamingResponse(
+        io.BytesIO(final_bytes),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="preview-{file_id}.pdf"',
+            "Cache-Control": "private, max-age=3600",
+            "X-Preview-Cache": "hit" if cache_hit else "miss",
+        },
+    )
+
+
+@router.get("/{file_id}/cover")
+async def preview_file_cover_image(
+    file_id: int,
+    db: AsyncSession = Depends(get_db),
+):
+    """生成文件首页 PNG 封面图并缓存，供首页卡片和轮播展示。"""
+    import io
+    from pathlib import Path
+    import pymupdf  # type: ignore
+
+    result = await db.execute(select(File).where(File.id == file_id))
+    file = result.scalar_one_or_none()
+
+    if not file:
+        raise HTTPException(status_code=404, detail="文件不存在")
+    if file.status != "approved":
+        raise HTTPException(status_code=403, detail="文件未通过审核")
+
+    cache_dir = Path(__file__).resolve().parent.parent.parent / "static" / "previews"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cover_path = cache_dir / f"cover-{file_id}.png"
+
+    file_ts = file.updated_at or file.created_at
+    file_ts_epoch = file_ts.timestamp() if file_ts else 0
+
+    if cover_path.exists() and cover_path.stat().st_mtime >= file_ts_epoch - 1:
+        return StreamingResponse(
+            cover_path.open("rb"),
+            media_type="image/png",
+            headers={
+                "Cache-Control": "public, max-age=3600",
+                "X-Cover-Cache": "hit",
+            },
+        )
+
+    pdf_bytes, _ = await _get_or_create_preview_pdf_bytes(file, cache_dir, file_ts_epoch)
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if doc.page_count == 0:
+        doc.close()
+        raise HTTPException(status_code=400, detail="无法生成封面")
+    pix = doc[0].get_pixmap(matrix=pymupdf.Matrix(1.2, 1.2), alpha=False)
+    png_bytes = pix.tobytes("png")
+    doc.close()
+
+    try:
+        cover_path.write_bytes(png_bytes)
+    except Exception as cache_err:
+        print(f"[cover] cache write failed file_id={file_id} err={cache_err}")
+
+    return StreamingResponse(
+        io.BytesIO(png_bytes),
+        media_type="image/png",
+        headers={
+            "Cache-Control": "public, max-age=3600",
+            "X-Cover-Cache": "miss",
+        },
+    )
 
 
 @router.get("/local-download/{file_key:path}")

@@ -29,9 +29,6 @@ import {
   BookMarked,
   FolderOpen,
   Upload,
-  ChevronLeft,
-  ChevronRight,
-  Flame,
   X,
 } from "lucide-react";
 
@@ -76,6 +73,50 @@ interface Announcement {
 
 const RECOMMENDATION_CATEGORY_ID = -1;
 
+function getFileCoverUrl(fileId: number) {
+  const base = (api.defaults.baseURL || "/api").replace(/\/$/, "");
+  return `${base}/files/${fileId}/cover`;
+}
+
+function FileCoverThumb({
+  file,
+  className,
+  iconSize = 38,
+}: {
+  file: FileItem;
+  className?: string;
+  iconSize?: number;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [file.id]);
+
+  if (failed) {
+    return (
+      <div className={`flex items-center justify-center bg-default-50/70 dark:bg-default-100/10 ${className || ""}`}>
+        <FileIcon
+          className="shrink-0"
+          fileName={file.name}
+          fileType={file.file_type}
+          size={iconSize}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      alt={getDisplayFileName(file.name, file.file_type)}
+      className={`bg-white object-cover object-top ${className || ""}`}
+      loading="lazy"
+      src={getFileCoverUrl(file.id)}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 export default function IndexPage() {
   const navigate = useNavigate();
   const { user, refreshUser } = useAuth();
@@ -92,8 +133,6 @@ export default function IndexPage() {
   const [searchSuggestions, setSearchSuggestions] = useState<FileItem[]>([]);
   const [searchSuggestLoading, setSearchSuggestLoading] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
-  const [slideIndex, setSlideIndex] = useState(0);
-  const [carouselPaused, setCarouselPaused] = useState(false);
 
   useEffect(() => {
     fetchCategories();
@@ -270,222 +309,86 @@ export default function IndexPage() {
     }
   };
 
-  const featuredFiles = useMemo(() => {
-    if (!files.length) return [];
-    return [...files]
-      .sort((a, b) => (b.download_count || 0) - (a.download_count || 0))
-      .slice(0, 5);
-  }, [files]);
-
-  useEffect(() => {
-    setSlideIndex(0);
-  }, [featuredFiles.length]);
-
-  useEffect(() => {
-    if (featuredFiles.length <= 1 || carouselPaused) return;
-    const timer = window.setInterval(() => {
-      setSlideIndex((prev) => (prev + 1) % featuredFiles.length);
-    }, 4500);
-    return () => window.clearInterval(timer);
-  }, [featuredFiles.length, carouselPaused]);
-
-  const activeSlide = featuredFiles[slideIndex] || null;
-
-  const quickActions = (
-    <div className="flex items-center gap-2">
-      <Button
-        size="sm"
-        variant="primary"
-        onPress={() => navigate(user ? "/upload" : "/login")}
-      >
-        <Upload className="h-3.5 w-3.5" strokeWidth={2} />
-        <span>上传资料</span>
-      </Button>
-      {user && (
-        <Button
-          aria-label={signedToday ? "今日已签到" : "每日签到"}
-          className="relative"
-          isDisabled={signedToday === true || signing}
-          size="sm"
-          variant="outline"
-          onPress={handleSignIn}
-        >
-          {signedToday ? (
-            <CalendarCheck className="h-3.5 w-3.5 text-emerald-500" strokeWidth={2} />
-          ) : (
-            <CalendarPlus className="h-3.5 w-3.5" strokeWidth={2} />
-          )}
-          <span className="hidden sm:inline">
-            {signedToday ? "已签到" : "签到"}
-          </span>
-          {signedToday === false && (
-            <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-500" />
-          )}
-        </Button>
-      )}
-      {announcements.length > 0 && (
-        <Button
-          aria-label="查看公告"
-          className="relative"
-          size="sm"
-          variant="outline"
-          onPress={() => setAnnouncementOpen(true)}
-        >
-          <Megaphone className="h-3.5 w-3.5" strokeWidth={2} />
-          <span className="hidden sm:inline">
-            公告{announcements.length > 1 ? `(${announcements.length})` : ""}
-          </span>
-          <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-rose-500" />
-        </Button>
-      )}
-    </div>
+  const stats = useMemo(
+    () => ({
+      total: files.length,
+      downloads: files.reduce((s, f) => s + f.download_count, 0),
+    }),
+    [files],
   );
 
   return (
     <DefaultLayout>
-      <div className="space-y-6">
-        {/* 顶部热门资料轮播滑块（无资料时不显示） */}
-        {loading || activeSlide ? (
-          <motion.section
-            animate={{ opacity: 1, y: 0 }}
-            className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[var(--shadow-sm)] sm:p-5"
-            initial={{ opacity: 0, y: 12 }}
-            transition={{ duration: 0.35 }}
-            onMouseEnter={() => setCarouselPaused(true)}
-            onMouseLeave={() => setCarouselPaused(false)}
-          >
-            <div className="pointer-events-none absolute -right-14 -top-14 h-44 w-44 rounded-full bg-primary/10 blur-3xl" />
-
-            {/* 顶部栏：轮播标签 + 快捷操作 */}
-            <div className="relative mb-3.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary">
-                <Flame className="h-3.5 w-3.5" strokeWidth={2.2} />
-                <span>精选资料轮播</span>
-                {featuredFiles.length > 0 && (
-                  <span className="ml-1 tabular-nums text-primary/70">
-                    {slideIndex + 1}/{featuredFiles.length}
-                  </span>
-                )}
-              </div>
-              {quickActions}
+      <div className="space-y-8">
+        {/* Hero */}
+        <motion.section
+          animate={{ opacity: 1, y: 0 }}
+          className="flex items-start justify-between gap-4"
+          initial={{ opacity: 0, y: 12 }}
+          transition={{ duration: 0.4 }}
+        >
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-default-50/60 px-2.5 py-1 text-[11px] font-medium text-default-600 dark:bg-default-100/30">
+              <Sparkles className="h-3 w-3" strokeWidth={2.5} />
+              <span>资料共享平台</span>
             </div>
+            <h1 className="text-3xl font-semibold tracking-tight text-foreground tracking-balanced md:text-4xl">
+              分享知识，<span className="text-default-400">共同成长</span>
+            </h1>
+            <p className="max-w-xl text-sm text-default-500">
+              上传与发现优质学习资料，加入社区共建。已有 {stats.total} 份资料，{" "}
+              <span className="tabular-nums">{stats.downloads}</span> 次下载。
+            </p>
+          </div>
 
-            {/* 轮播主体 */}
-            {loading ? (
-              <div className="flex items-center gap-4 rounded-xl border border-[var(--border)] bg-default-50/50 p-4 dark:bg-default-100/10">
-                <Skeleton className="h-12 w-12 shrink-0 rounded-xl" />
-                <div className="flex-1 space-y-2">
-                  <Skeleton className="h-4 w-1/2 rounded" />
-                  <Skeleton className="h-3 w-3/4 rounded" />
-                </div>
-              </div>
-            ) : activeSlide ? (
-              <div className="relative flex items-center gap-2">
-                {featuredFiles.length > 1 && (
-                  <button
-                    aria-label="上一条资料"
-                    className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-background/80 text-default-500 transition-colors hover:border-primary/40 hover:text-foreground sm:flex"
-                    type="button"
-                    onClick={() =>
-                      setSlideIndex(
-                        (prev) => (prev - 1 + featuredFiles.length) % featuredFiles.length,
-                      )
-                    }
-                  >
-                    <ChevronLeft className="h-4 w-4" strokeWidth={2} />
-                  </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              size="sm"
+              variant="primary"
+              onPress={() => navigate(user ? "/upload" : "/login")}
+            >
+              <Upload className="h-4 w-4" strokeWidth={2} />
+              <span className="hidden sm:inline">上传资料</span>
+            </Button>
+            {user && (
+              <Button
+                aria-label={signedToday ? "今日已签到" : "每日签到"}
+                className="relative"
+                isDisabled={signedToday === true || signing}
+                size="sm"
+                variant={signedToday ? "outline" : "primary"}
+                onPress={handleSignIn}
+              >
+                {signedToday ? (
+                  <CalendarCheck className="h-4 w-4" strokeWidth={2} />
+                ) : (
+                  <CalendarPlus className="h-4 w-4" strokeWidth={2} />
                 )}
-
-                <div className="min-w-0 flex-1 overflow-hidden">
-                  <AnimatePresence mode="wait">
-                    <motion.button
-                      key={activeSlide.id}
-                      animate={{ opacity: 1, x: 0 }}
-                      className="group flex w-full cursor-pointer flex-col justify-between gap-3 rounded-xl border border-[var(--border)] bg-default-50/60 p-4 text-left transition-colors hover:border-primary/30 hover:bg-default-50 dark:bg-default-100/10 dark:hover:bg-default-100/20 sm:flex-row sm:items-center"
-                      exit={{ opacity: 0, x: -16 }}
-                      initial={{ opacity: 0, x: 16 }}
-                      transition={{ duration: 0.25 }}
-                      type="button"
-                      onClick={() => navigate(`/file/${activeSlide.id}`)}
-                    >
-                      <div className="flex min-w-0 items-start gap-3.5">
-                        <FileIcon
-                          className="shrink-0"
-                          fileName={activeSlide.name}
-                          fileType={activeSlide.file_type}
-                          size={44}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h2 className="truncate text-sm font-semibold text-foreground transition-colors group-hover:text-primary sm:text-base">
-                              {getDisplayFileName(activeSlide.name, activeSlide.file_type)}
-                            </h2>
-                            {activeSlide.category && (
-                              <span className="shrink-0 rounded-md bg-default-100 px-1.5 py-0.5 text-[10px] font-medium text-default-600 dark:bg-default-100/20">
-                                {activeSlide.category}
-                              </span>
-                            )}
-                          </div>
-                          <p className="mt-1 line-clamp-1 text-xs text-default-500">
-                            {activeSlide.description || "点击查看资料详情与首页 PDF 在线预览"}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-3 text-xs text-default-500 sm:pl-4">
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-background/80 px-2 py-1 tabular-nums">
-                          <Download className="h-3.5 w-3.5 text-primary" strokeWidth={2} />
-                          {activeSlide.download_count}
-                        </span>
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-background/80 px-2 py-1 tabular-nums">
-                          <Heart className="h-3.5 w-3.5 text-rose-500" strokeWidth={2} />
-                          {activeSlide.like_count}
-                        </span>
-                        <span className="hidden rounded-lg bg-background/80 px-2 py-1 text-[11px] tabular-nums md:inline">
-                          {formatFileSize(activeSlide.file_size)}
-                        </span>
-                      </div>
-                    </motion.button>
-                  </AnimatePresence>
-                </div>
-
-                {featuredFiles.length > 1 && (
-                  <button
-                    aria-label="下一条资料"
-                    className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-background/80 text-default-500 transition-colors hover:border-primary/40 hover:text-foreground sm:flex"
-                    type="button"
-                    onClick={() =>
-                      setSlideIndex((prev) => (prev + 1) % featuredFiles.length)
-                    }
-                  >
-                    <ChevronRight className="h-4 w-4" strokeWidth={2} />
-                  </button>
+                <span className="hidden sm:inline">
+                  {signedToday ? "已签到" : "签到"}
+                </span>
+                {signedToday === false && (
+                  <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-500" />
                 )}
-              </div>
-            ) : null}
-
-            {/* 轮播指示点 */}
-            {featuredFiles.length > 1 && (
-              <div className="mt-3 flex items-center justify-center gap-1.5">
-                {featuredFiles.map((item, idx) => (
-                  <button
-                    key={item.id}
-                    aria-label={`切换到第 ${idx + 1} 条资料`}
-                    className={`h-1.5 rounded-full transition-all ${
-                      idx === slideIndex
-                        ? "w-5 bg-primary"
-                        : "w-1.5 bg-default-300 hover:bg-default-400 dark:bg-default-200/30"
-                    }`}
-                    type="button"
-                    onClick={() => setSlideIndex(idx)}
-                  />
-                ))}
-              </div>
+              </Button>
             )}
-          </motion.section>
-        ) : (
-          <div className="flex justify-end">{quickActions}</div>
-        )}
+            {announcements.length > 0 && (
+              <Button
+                aria-label="查看公告"
+                className="relative"
+                size="sm"
+                variant="outline"
+                onPress={() => setAnnouncementOpen(true)}
+              >
+                <Megaphone className="h-4 w-4" strokeWidth={2} />
+                <span className="hidden sm:inline">
+                  公告{announcements.length > 1 ? `(${announcements.length})` : ""}
+                </span>
+                <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-rose-500" />
+              </Button>
+            )}
+          </div>
+        </motion.section>
 
         <Modal isOpen={announcementOpen} onOpenChange={setAnnouncementOpen}>
           <Modal.Backdrop>
@@ -884,75 +787,79 @@ function FileCard({
 
   return (
     <button
-      className="surface spotlight group relative block w-full cursor-pointer overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3.5 text-left transition-all duration-300 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-[var(--shadow-md)] sm:p-4"
+      className="surface spotlight group relative flex w-full cursor-pointer flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] text-left transition-all duration-300 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-[var(--shadow-md)]"
       onClick={onClick}
       type="button"
     >
-      <div className="mb-3 flex items-start gap-3">
-        <FileIcon
-          className="flex-shrink-0 transition-transform duration-300 group-hover:scale-105"
-          fileName={file.name}
-          fileType={file.file_type}
-          size={38}
+      {/* 资料首页预览封面 */}
+      <div className="relative h-36 w-full overflow-hidden border-b border-[var(--border)] bg-default-50/70 dark:bg-default-100/10 sm:h-40">
+        <FileCoverThumb
+          className="h-full w-full transition-transform duration-500 group-hover:scale-[1.03]"
+          file={file}
+          iconSize={48}
         />
-        <div className="min-w-0 flex-1">
-          <h3 className="line-clamp-2 break-all text-[13px] font-semibold leading-snug text-foreground transition-colors group-hover:text-primary sm:text-[14px]">
-            {getDisplayFileName(file.name, file.file_type)}
-          </h3>
-          <div className="mt-1.5 flex items-center gap-1.5">
-            {file.category && (
-              <span className="truncate rounded-md bg-default-100 px-1.5 py-0.5 text-[10px] font-medium text-default-600 dark:bg-default-100/20">
-                {file.category}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/15 to-transparent" />
+        <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5">
+          {isDocOrPdf && (
+            <span className="rounded-md bg-background/90 px-1.5 py-0.5 text-[10px] font-semibold text-primary shadow-xs backdrop-blur-sm">
+              {displayExt}
+            </span>
+          )}
+          {file.category && (
+            <span className="truncate rounded-md bg-background/90 px-1.5 py-0.5 text-[10px] font-medium text-default-700 shadow-xs backdrop-blur-sm">
+              {file.category}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-1 flex-col p-3.5 sm:p-4">
+        <h3 className="mb-1.5 line-clamp-2 break-all text-[13px] font-semibold leading-snug text-foreground transition-colors group-hover:text-primary sm:text-[14px]">
+          {getDisplayFileName(file.name, file.file_type)}
+        </h3>
+
+        <p className="mb-3 line-clamp-2 min-h-[2.25rem] text-[12px] leading-relaxed text-default-500">
+          {file.description || "点击查看资料详情与首页预览"}
+        </p>
+
+        <div className="mt-auto">
+          <div className="mb-2.5 flex items-center gap-1.5">
+            <Avatar className="h-5 w-5" size="sm">
+              <Avatar.Image
+                alt={file.uploader_name}
+                src={avatarUrl(file.uploader_name, file.uploader_avatar)}
+              />
+              <Avatar.Fallback>{file.uploader_name.slice(0, 1)}</Avatar.Fallback>
+            </Avatar>
+            <span className="truncate text-[11px] font-medium text-default-600">
+              {file.uploader_name}
+            </span>
+            <span className="ml-auto whitespace-nowrap rounded bg-default-100/70 px-1.5 py-0.5 text-[10px] tabular-nums text-default-500 dark:bg-default-100/15">
+              {formatFileSize(file.file_size)}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between border-t border-[var(--border)] pt-2.5 text-[11px] text-default-500">
+            <div className="flex items-center gap-3">
+              <span className="inline-flex items-center gap-1">
+                <Download className="h-3 w-3" strokeWidth={2} />
+                <span className="tabular-nums">{file.download_count}</span>
               </span>
-            )}
-            {isDocOrPdf && (
-              <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
-                {displayExt}
+              <span className="inline-flex items-center gap-1">
+                <Heart
+                  className={`h-3 w-3 ${isLiked ? "fill-rose-500 text-rose-500" : ""}`}
+                  strokeWidth={2}
+                />
+                <span className="tabular-nums">{file.like_count}</span>
               </span>
-            )}
+              <span className="hidden items-center gap-1 sm:inline-flex">
+                <MessageCircle className="h-3 w-3" strokeWidth={2} />
+                <span className="tabular-nums">{file.comment_count}</span>
+              </span>
+            </div>
+            <span className="text-[10px] text-default-400">{formatDate(file.created_at)}</span>
           </div>
         </div>
-      </div>
-
-      <p className="mb-3.5 line-clamp-2 min-h-[2.25rem] text-[12px] leading-relaxed text-default-500">
-        {file.description || "点击查看资料详情与首页预览"}
-      </p>
-
-      <div className="mb-3 flex items-center gap-1.5">
-        <Avatar className="h-5 w-5" size="sm">
-          <Avatar.Image
-            alt={file.uploader_name}
-            src={avatarUrl(file.uploader_name, file.uploader_avatar)}
-          />
-          <Avatar.Fallback>{file.uploader_name.slice(0, 1)}</Avatar.Fallback>
-        </Avatar>
-        <span className="truncate text-[11px] font-medium text-default-600">
-          {file.uploader_name}
-        </span>
-        <span className="ml-auto whitespace-nowrap rounded bg-default-100/70 px-1.5 py-0.5 text-[10px] tabular-nums text-default-500 dark:bg-default-100/15">
-          {formatFileSize(file.file_size)}
-        </span>
-      </div>
-
-      <div className="flex items-center justify-between border-t border-[var(--border)] pt-2.5 text-[11px] text-default-500">
-        <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1">
-            <Download className="h-3 w-3" strokeWidth={2} />
-            <span className="tabular-nums">{file.download_count}</span>
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <Heart
-              className={`h-3 w-3 ${isLiked ? "fill-rose-500 text-rose-500" : ""}`}
-              strokeWidth={2}
-            />
-            <span className="tabular-nums">{file.like_count}</span>
-          </span>
-          <span className="hidden items-center gap-1 sm:inline-flex">
-            <MessageCircle className="h-3 w-3" strokeWidth={2} />
-            <span className="tabular-nums">{file.comment_count}</span>
-          </span>
-        </div>
-        <span className="text-[10px] text-default-400">{formatDate(file.created_at)}</span>
       </div>
     </button>
   );

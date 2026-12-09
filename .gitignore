@@ -25,6 +25,7 @@ papershare-backend/nohup.out
 papershare-backend/version.json
 papershare-backend/static/previews/
 papershare-backend/static/uploads/
+papershare-backend/.qiniu_pythonsdk_hostscache.json
 
 # 前端打包挂载产物（由 CI/CD 构建生成）
 papershare-backend/static/web/

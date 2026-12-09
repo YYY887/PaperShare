@@ -4,14 +4,14 @@ import { Card } from "@heroui/react/card";
 import { Button } from "@heroui/react/button";
 import { Avatar } from "@heroui/react/avatar";
 import { motion } from "motion/react";
-import { ArrowLeft, ChevronDown, ChevronUp, Download, Heart, Sparkles } from "lucide-react";
+import { ArrowLeft, Download, Heart, Sparkles } from "lucide-react";
 
 import DefaultLayout from "@/layouts/default";
 import api from "@/utils/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { EmptyState, PageLoader } from "@/components/page-loader";
 import { FilePreviewInline } from "@/components/file-preview-inline";
-import { FileIcon, getDisplayFileName } from "@/components/file-icon";
+import { getDisplayFileName } from "@/components/file-icon";
 import { toastError, toastSuccess } from "@/utils/toast";
 import { avatarUrl, formatDateTime, formatFileSize } from "@/utils/format";
 
@@ -40,7 +40,6 @@ export default function FileDetailPage() {
   const [loading, setLoading] = useState(true);
   const [downloadCost, setDownloadCost] = useState<number | null>(null);
   const [hasDownloaded, setHasDownloaded] = useState(false);
-  const [previewOpen, setPreviewOpen] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -186,29 +185,26 @@ export default function FileDetailPage() {
               }}
             />
             <div className="relative p-5 sm:p-6">
-              <div className="flex items-start gap-4">
-                <FileIcon
-                  className="flex-shrink-0"
-                  fileName={file.name}
-                  fileType={file.file_type}
-                  size={56}
-                />
-                <div className="min-w-0 flex-1">
-                  <h1 className="break-words text-xl font-semibold leading-tight tracking-tight text-foreground sm:text-2xl">
-                    {getDisplayFileName(file.name, file.file_type)}
-                  </h1>
-                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                    <span className="rounded-full bg-default-100 px-2 py-0.5 font-medium text-default-700 dark:bg-default-100/40">
+              <div>
+                <h1 className="break-words text-xl font-semibold leading-tight tracking-tight text-foreground sm:text-2xl">
+                  {getDisplayFileName(file.name, file.file_type)}
+                </h1>
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+                  {file.category && (
+                    <span className="rounded-full bg-default-100 px-2.5 py-0.5 font-medium text-default-700 dark:bg-default-100/40">
                       {file.category}
                     </span>
-                    <span className="text-default-500 tabular-nums">
-                      {formatFileSize(file.file_size)}
-                    </span>
-                    <span className="text-default-400">·</span>
-                    <span className="text-default-500">
-                      {formatDateTime(file.created_at)}
-                    </span>
-                  </div>
+                  )}
+                  <span className="rounded-full bg-primary/10 px-2 py-0.5 font-semibold uppercase text-primary">
+                    {(file.name.split(".").pop() || "FILE").toUpperCase()}
+                  </span>
+                  <span className="text-default-500 tabular-nums">
+                    {formatFileSize(file.file_size)}
+                  </span>
+                  <span className="text-default-400">·</span>
+                  <span className="text-default-500">
+                    {formatDateTime(file.created_at)}
+                  </span>
                 </div>
               </div>
 
@@ -281,38 +277,16 @@ export default function FileDetailPage() {
             </div>
           )}
 
-          {/* 内联预览 - 可折叠 */}
+          {/* 首页预览（直接展示） */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between px-1">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-default-500">
-                首页预览
-              </h3>
-              <button
-                aria-expanded={previewOpen}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[11px] font-medium text-default-600 transition-colors hover:border-foreground/30 hover:text-foreground"
-                type="button"
-                onClick={() => setPreviewOpen((v) => !v)}
-              >
-                {previewOpen ? (
-                  <>
-                    <ChevronUp className="h-3 w-3" strokeWidth={2.5} />
-                    收起预览
-                  </>
-                ) : (
-                  <>
-                    <ChevronDown className="h-3 w-3" strokeWidth={2.5} />
-                    展开预览
-                  </>
-                )}
-              </button>
-            </div>
-            {previewOpen && (
-              <FilePreviewInline
-                fileId={file.id}
-                fileName={file.name}
-                fileType={file.file_type}
-              />
-            )}
+            <h3 className="px-1 text-xs font-semibold uppercase tracking-wider text-default-500">
+              首页预览
+            </h3>
+            <FilePreviewInline
+              fileId={file.id}
+              fileName={file.name}
+              fileType={file.file_type}
+            />
           </div>
         </motion.div>
       </div>

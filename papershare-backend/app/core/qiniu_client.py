@@ -1,8 +1,30 @@
-from qiniu import Auth, put_data, BucketManager
+from qiniu import Auth, put_data, BucketManager, Region, set_default
 from .config import settings, BASE_DIR
 from pathlib import Path
 from urllib.parse import quote
 import uuid
+
+
+class _ResilientRegion(Region):
+    """在 uc.qbox.me 节点查询失败或返回 null 时，自动回退到已有缓存（即使过期）或默认华南 z2 节点，避免 qiniu SDK 报 NoneType 错误。"""
+
+    def get_bucket_hosts(self, ak, bucket, home_dir, force=False):
+        try:
+            return super().get_bucket_hosts(ak, bucket, home_dir, force=force)
+        except Exception:
+            key = f"{self.scheme}:{ak}:{bucket}"
+            if not self.host_cache and home_dir is not None:
+                self.host_cache_from_file(home_dir)
+            if key in self.host_cache and self.host_cache[key].get("upHosts"):
+                return self.host_cache[key]
+            # 兜底华南 z2 上传节点
+            return {
+                "upHosts": ["http://upload-z2.qiniup.com", "http://up-z2.qiniup.com"],
+                "ioHosts": ["http://iovip-z2.qbox.me"],
+                "rsHosts": ["http://rs-z2.qbox.me"],
+                "rsfHosts": ["http://rsf-z2.qbox.me"],
+                "apiHosts": ["http://api-z2.qiniu.com"],
+            }
 
 
 class QiniuClient:
@@ -38,6 +60,7 @@ class QiniuClient:
             return
 
         try:
+            set_default(default_zone=_ResilientRegion(home_dir=str(BASE_DIR)))
             self.auth = Auth(access_key, secret_key)
             self.bucket = settings.QINIU_BUCKET_NAME
             self.domain = self._resolve_domain()

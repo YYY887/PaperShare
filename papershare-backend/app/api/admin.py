@@ -656,6 +656,8 @@ async def update_file(
                     file.name,
                     upload_reward
                 )
+            from app.api.files import pregenerate_preview_and_cover
+            background_tasks.add_task(pregenerate_preview_and_cover, file.id)
         elif old_status != "rejected" and data.status == "rejected":
             uploader_result = await db.execute(select(User).where(User.id == file.uploader_id))
             uploader = uploader_result.scalar_one_or_none()
@@ -1082,6 +1084,9 @@ async def execute_action_new(action: str, params: dict, db: AsyncSession):
             return f"错误：文件ID {file_id} 不存在"
         file.status = "approved"
         await db.commit()
+        import asyncio
+        from app.api.files import pregenerate_preview_and_cover
+        asyncio.create_task(pregenerate_preview_and_cover(file.id))
         return f"已通过文件审核: {file.name}(ID:{file_id})"
     
     elif action == "reject_file":
@@ -1493,6 +1498,9 @@ async def execute_tool(tool_name: str, arguments: dict, db: AsyncSession):
             return {"success": False, "error": f"文件ID {file_id} 不存在"}
         file.status = "approved"
         await db.commit()
+        import asyncio
+        from app.api.files import pregenerate_preview_and_cover
+        asyncio.create_task(pregenerate_preview_and_cover(file.id))
         return {"success": True, "message": f"已通过文件: {file.name}(ID:{file_id})"}
     
     elif tool_name == "reject_file":
