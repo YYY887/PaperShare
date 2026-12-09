@@ -79,6 +79,45 @@ async def get_config_value(db: AsyncSession, key: str, default: int) -> int:
     return int(config.value) if config else default
 
 
+async def get_bool_config_value(db: AsyncSession, key: str, default: bool = False) -> bool:
+    """获取布尔类型系统配置值"""
+    result = await db.execute(select(SystemConfig).where(SystemConfig.key == key))
+    config = result.scalar_one_or_none()
+    if not config or config.value is None:
+        return default
+    return str(config.value).strip().lower() in ("true", "1", "yes")
+
+
+# 单用户下载限流：5 分钟内最多允许下载 5 个不同文件
+_DOWNLOAD_RATE_WINDOW_SECONDS = 300
+_DOWNLOAD_RATE_MAX_FILES = 5
+_DOWNLOAD_RATE_BUCKETS: dict[int, list[tuple[float, int]]] = {}
+
+
+def _check_and_record_download_rate_limit(user_id: int, file_id: int) -> None:
+    import time
+
+    now = time.monotonic()
+    cutoff = now - _DOWNLOAD_RATE_WINDOW_SECONDS
+    recent = [
+        (ts, fid)
+        for ts, fid in _DOWNLOAD_RATE_BUCKETS.get(user_id, [])
+        if ts >= cutoff
+    ]
+
+    distinct_files = {fid for _, fid in recent}
+    if file_id not in distinct_files and len(distinct_files) >= _DOWNLOAD_RATE_MAX_FILES:
+        oldest_ts = min(ts for ts, _ in recent)
+        wait_seconds = max(1, int(oldest_ts + _DOWNLOAD_RATE_WINDOW_SECONDS - now))
+        raise HTTPException(
+            status_code=429,
+            detail=f"下载过于频繁，5 分钟内最多允许下载 {_DOWNLOAD_RATE_MAX_FILES} 个文件，请 {wait_seconds} 秒后再试",
+        )
+
+    recent.append((now, file_id))
+    _DOWNLOAD_RATE_BUCKETS[user_id] = recent
+
+
 async def process_ai_review(file_id: int, filename: str, description: str, category: str, file_type: str, file_size: int, file_url: str, enable_ai_summary: bool = True, force_regenerate_desc: bool = False):
     """后台任务：AI 审核文件（会下载并读取文件内容）
     
@@ -779,7 +818,10 @@ async def download_file(
     
     if file.status != "approved":
         raise HTTPException(status_code=403, detail="文件未通过审核")
-    
+
+    # 限流校验：同一账户 5 分钟内最多允许下载 5 个不同文件
+    _check_and_record_download_rate_limit(current_user.id, file_id)
+
     # 检查是否已下载过
     existing = await db.execute(
         select(DownloadRecord).where(
@@ -791,24 +833,26 @@ async def download_file(
     
     # 未下载过才扣积分和记录
     if not already_downloaded:
-        download_cost = await get_config_value(db, "download_cost", 5)
+        free_download = await get_bool_config_value(db, "free_download_enabled", False)
+        download_cost = 0 if free_download else await get_config_value(db, "download_cost", 5)
         download_reward = await get_config_value(db, "download_reward", 1)
         
-        if current_user.points < download_cost:
+        if download_cost > 0 and current_user.points < download_cost:
             raise HTTPException(status_code=403, detail=f"积分不足，需要{download_cost}积分")
         
-        # 扣除下载者积分
-        current_user.points -= download_cost
-        
-        point_record = PointRecord(
-            user_id=current_user.id,
-            points=-download_cost,
-            balance=current_user.points,
-            type="download",
-            description=f"下载: {file.name}",
-            related_file_id=file.id
-        )
-        db.add(point_record)
+        if download_cost > 0:
+            # 扣除下载者积分
+            current_user.points -= download_cost
+            
+            point_record = PointRecord(
+                user_id=current_user.id,
+                points=-download_cost,
+                balance=current_user.points,
+                type="download",
+                description=f"下载: {file.name}",
+                related_file_id=file.id
+            )
+            db.add(point_record)
         
         # 非自己上传的资料，给上传者奖励积分
         if file.uploader_id != current_user.id:

@@ -16,9 +16,18 @@
               <el-input-number v-model="configs.sign_in_points" :min="1" :max="100" />
               <span class="tip">用户每日签到获得的积分数</span>
             </el-form-item>
+            <el-form-item label="免积分福利">
+              <el-switch
+                v-model="configs.free_download_enabled"
+                active-text="开启（下载不扣积分）"
+                inactive-text="关闭"
+                @change="handleToggleFreeDownload"
+              />
+              <span class="tip">开启后下载资料不消耗积分，签到与上传奖励保持正常</span>
+            </el-form-item>
             <el-form-item label="下载消耗">
-              <el-input-number v-model="configs.download_cost" :min="0" :max="100" />
-              <span class="tip">下载资料需要消耗的积分</span>
+              <el-input-number v-model="configs.download_cost" :min="0" :max="100" :disabled="configs.free_download_enabled" />
+              <span class="tip">下载资料需要消耗的积分{{ configs.free_download_enabled ? '（免积分福利已开启）' : '' }}</span>
             </el-form-item>
             <el-form-item label="上传奖励">
               <el-input-number v-model="configs.upload_reward" :min="0" :max="100" />
@@ -270,7 +279,7 @@ const sendingTest = ref(false)
 const aiTesting = ref(false)
 const clearing = ref(false)
 
-const configs = ref({ sign_in_points: 10, download_cost: 5, upload_reward: 5, download_reward: 1 })
+const configs = ref({ sign_in_points: 10, download_cost: 5, upload_reward: 5, download_reward: 1, free_download_enabled: false })
 const banConfigs = ref({ ban_reject_threshold: 5, ban_duration_hours: 24 })
 const signInBonusConfigs = ref({ sign_in_bonus_3: 5, sign_in_bonus_7: 20, sign_in_bonus_15: 50, sign_in_bonus_30: 100 })
 const uploadConfigs = ref({ max_file_size: 50, ai_review_enabled: true, allowed_types: ['pdf', 'doc', 'xls', 'ppt', 'zip', 'txt'] })
@@ -301,6 +310,7 @@ const loadConfigs = async () => {
     if (res.download_cost) configs.value.download_cost = parseInt(res.download_cost.value)
     if (res.upload_reward) configs.value.upload_reward = parseInt(res.upload_reward.value)
     if (res.download_reward) configs.value.download_reward = parseInt(res.download_reward.value)
+    if (res.free_download_enabled) configs.value.free_download_enabled = String(res.free_download_enabled.value).toLowerCase() === 'true'
     if (res.ban_reject_threshold) banConfigs.value.ban_reject_threshold = parseInt(res.ban_reject_threshold.value)
     if (res.ban_duration_hours) banConfigs.value.ban_duration_hours = parseInt(res.ban_duration_hours.value)
     
@@ -334,6 +344,16 @@ const loadSystemInfo = async () => {
   } catch (e) { console.error(e) }
 }
 
+const handleToggleFreeDownload = async (val) => {
+  try {
+    await adminApi.updateConfig('free_download_enabled', String(Boolean(val)))
+    ElMessage.success(val ? '已开启免积分下载福利' : '已关闭免积分下载福利')
+  } catch (e) {
+    configs.value.free_download_enabled = !val
+    ElMessage.error('切换失败')
+  }
+}
+
 const handleSave = async () => {
   saving.value = true
   try {
@@ -341,7 +361,8 @@ const handleSave = async () => {
       adminApi.updateConfig('sign_in_points', String(configs.value.sign_in_points)),
       adminApi.updateConfig('download_cost', String(configs.value.download_cost)),
       adminApi.updateConfig('upload_reward', String(configs.value.upload_reward)),
-      adminApi.updateConfig('download_reward', String(configs.value.download_reward))
+      adminApi.updateConfig('download_reward', String(configs.value.download_reward)),
+      adminApi.updateConfig('free_download_enabled', String(Boolean(configs.value.free_download_enabled)))
     ])
     ElMessage.success('积分设置保存成功')
   } catch (e) { ElMessage.error('保存失败') }

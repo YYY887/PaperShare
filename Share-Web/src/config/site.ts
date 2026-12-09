@@ -16,8 +16,12 @@ export const siteConfig = {
       label: "个人中心",
       href: "/profile",
     },
+    {
+      label: "关于项目",
+      href: "/show",
+    },
   ],
   links: {
-    github: "https://github.com/papershare",
+    github: "https://github.com/YYY887/PaperShare",
   },
 };

@@ -350,6 +350,7 @@ async def get_configs(
         return {
             "sign_in_points": {"value": "10", "description": "签到获得积分"},
             "download_cost": {"value": "5", "description": "下载消耗积分"},
+            "free_download_enabled": {"value": "false", "description": "福利开关：下载不消耗积分"},
             "upload_reward": {"value": "5", "description": "上传审核通过奖励"},
             "download_reward": {"value": "1", "description": "被下载奖励积分"},
             "ban_reject_threshold": {"value": "5", "description": "触发封禁的审核不通过次数"},
@@ -367,6 +368,7 @@ async def get_public_configs(db: AsyncSession = Depends(get_db)):
     defaults = {
         "sign_in_points": "10",
         "download_cost": "5",
+        "free_download_enabled": "false",
         "upload_reward": "5",
         "download_reward": "1",
         "ban_reject_threshold": "5",
@@ -374,10 +376,13 @@ async def get_public_configs(db: AsyncSession = Depends(get_db)):
     }
     
     config_dict = {c.key: c.value for c in configs}
+    free_download = str(config_dict.get("free_download_enabled", defaults["free_download_enabled"])).strip().lower() in ("true", "1", "yes")
+    raw_download_cost = int(config_dict.get("download_cost", defaults["download_cost"]))
     
     return {
         "sign_in_points": int(config_dict.get("sign_in_points", defaults["sign_in_points"])),
-        "download_cost": int(config_dict.get("download_cost", defaults["download_cost"])),
+        "download_cost": 0 if free_download else raw_download_cost,
+        "free_download": free_download,
         "upload_reward": int(config_dict.get("upload_reward", defaults["upload_reward"])),
         "download_reward": int(config_dict.get("download_reward", defaults["download_reward"])),
         "ban_reject_threshold": int(config_dict.get("ban_reject_threshold", defaults["ban_reject_threshold"])),
@@ -458,6 +463,7 @@ async def init_configs(
     defaults = [
         ("sign_in_points", "10", "签到获得积分"),
         ("download_cost", "5", "下载消耗积分"),
+        ("free_download_enabled", "false", "福利开关：下载不消耗积分"),
         ("upload_reward", "5", "上传审核通过奖励"),
         ("download_reward", "1", "被下载奖励积分"),
         ("max_file_size", "50", "最大文件大小(MB)"),
@@ -493,6 +499,7 @@ async def update_config(
         descriptions = {
             "sign_in_points": "签到获得积分",
             "download_cost": "下载消耗积分",
+            "free_download_enabled": "福利开关：下载不消耗积分",
             "upload_reward": "上传审核通过奖励",
             "download_reward": "被下载奖励积分",
             "ban_reject_threshold": "触发封禁的审核不通过次数",
