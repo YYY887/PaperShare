@@ -1,20 +1,52 @@
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 import json
+import secrets
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import get_current_user_with_ban_check
 from app.core.database import get_db
-from app.models import Category, File
+from app.core.security import create_access_token, decode_token
+from app.models import Category, File, User
 
 router = APIRouter()
 
 MCP_SERVER_INFO = {
     "name": "papershare-mcp",
-    "version": "1.0.0",
+    "version": "1.1.0",
 }
+
+MCP_AUTH_HOURS = 24
+AUTH_CODE_TTL_MINUTES = 10
+
+# 内存级一次性授权会话（auth_code -> 会话状态），领取后即销毁
+_AUTH_SESSIONS: Dict[str, Dict[str, Any]] = {}
+# 24小时授权凭证（不透明 grant_id -> 用户与过期时间）
+_ACTIVE_GRANTS: Dict[str, Dict[str, Any]] = {}
+
+
+def _cleanup_expired_auth_sessions() -> None:
+    now = datetime.now(timezone.utc)
+    expired = [
+        code
+        for code, info in _AUTH_SESSIONS.items()
+        if info.get("expires_at") and info["expires_at"] < now
+    ]
+    for code in expired:
+        _AUTH_SESSIONS.pop(code, None)
+
+    expired_grants = [
+        gid
+        for gid, info in _ACTIVE_GRANTS.items()
+        if info.get("expires_at") and info["expires_at"] < now
+    ]
+    for gid in expired_grants:
+        _ACTIVE_GRANTS.pop(gid, None)
+
 
 MCP_TOOLS: List[Dict[str, Any]] = [
     {
@@ -69,6 +101,42 @@ MCP_TOOLS: List[Dict[str, Any]] = [
             "properties": {},
         },
     },
+    {
+        "name": "request_user_auth",
+        "description": "生成一次性 24 小时授权链接。当需要读取用户个人积分、今日上传额度或个人上传记录时，调用此工具并将 auth_url 发给用户在浏览器确认授权。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+        },
+    },
+    {
+        "name": "check_auth_status",
+        "description": "检查一次性授权码是否已由用户在浏览器确认；若已确认，将一次性返回有效期 24 小时的 mcp_token。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "description": "request_user_auth 返回的授权码（如 PS-XXXXXX）",
+                }
+            },
+            "required": ["code"],
+        },
+    },
+    {
+        "name": "get_my_profile",
+        "description": "凭 24 小时一次性授权 Token 查询用户当前积分、今日剩余上传额度及最近上传记录。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mcp_token": {
+                    "type": "string",
+                    "description": "通过 check_auth_status 或授权页面获得的 24 小时授权 Token",
+                }
+            },
+            "required": ["mcp_token"],
+        },
+    },
 ]
 
 
@@ -116,6 +184,8 @@ def _serialize_material(
 async def _exec_tool(
     name: str, args: Dict[str, Any], db: AsyncSession, base_url: str
 ) -> Dict[str, Any]:
+    _cleanup_expired_auth_sessions()
+
     if name == "list_categories":
         stmt = (
             select(Category, func.count(File.id))
@@ -212,7 +282,158 @@ async def _exec_tool(
             ],
         }
 
+    if name == "request_user_auth":
+        code = f"PS-{secrets.token_hex(3).upper()}"
+        expires_at = datetime.now(timezone.utc) + timedelta(minutes=AUTH_CODE_TTL_MINUTES)
+        _AUTH_SESSIONS[code] = {
+            "status": "pending",
+            "expires_at": expires_at,
+            "mcp_token": None,
+            "token_expires_at": None,
+            "username": None,
+        }
+        origin = base_url.rstrip("/")
+        return {
+            "code": code,
+            "auth_url": f"{origin}/mcp-auth?code={code}",
+            "token_ttl_hours": MCP_AUTH_HOURS,
+            "code_expires_in_minutes": AUTH_CODE_TTL_MINUTES,
+            "instruction": "请将 auth_url 发送给用户在浏览器打开并点击确认授权（有效期 24 小时），随后调用 check_auth_status(code) 领取一次性 Token。",
+        }
+
+    if name == "check_auth_status":
+        code = str(args.get("code") or "").strip().upper()
+        if not code or code not in _AUTH_SESSIONS:
+            return {"authorized": False, "status": "expired_or_invalid"}
+        session = _AUTH_SESSIONS[code]
+        if session["status"] != "approved":
+            return {"authorized": False, "status": session["status"]}
+        # 一次性领取，领取后立即移除该授权码
+        _AUTH_SESSIONS.pop(code, None)
+        return {
+            "authorized": True,
+            "status": "approved",
+            "mcp_token": session["mcp_token"],
+            "expires_in_hours": MCP_AUTH_HOURS,
+            "expires_at": session["token_expires_at"],
+            "username": session["username"],
+        }
+
+    if name == "get_my_profile":
+        grant_token = str(args.get("mcp_token") or "").strip()
+        if not grant_token:
+            raise ValueError("缺少授权凭证，请先通过 request_user_auth 获取授权")
+
+        user_id: Optional[int] = None
+        grant = _ACTIVE_GRANTS.get(grant_token)
+        if grant and grant.get("expires_at") and grant["expires_at"] >= datetime.now(timezone.utc):
+            user_id = int(grant["user_id"])
+        else:
+            payload = decode_token(grant_token)
+            if payload and payload.get("scope") == "mcp":
+                try:
+                    user_id = int(payload.get("sub"))
+                except (TypeError, ValueError):
+                    user_id = None
+
+        if not user_id:
+            raise ValueError("无效或已过期的 24 小时授权，请重新调用 request_user_auth")
+
+        user = await db.scalar(select(User).where(User.id == user_id))
+        if not user or not user.is_active:
+            raise ValueError("用户不存在或已停用")
+
+        today_start = datetime.combine(date.today(), datetime.min.time())
+        today_used = await db.scalar(
+            select(func.count(File.id)).where(
+                File.uploader_id == user.id,
+                File.created_at >= today_start,
+            )
+        )
+        recent_rows = (
+            await db.execute(
+                select(File)
+                .where(File.uploader_id == user.id)
+                .order_by(File.id.desc())
+                .limit(5)
+            )
+        ).scalars().all()
+        return {
+            "username": user.username,
+            "points": user.points or 0,
+            "daily_upload_used": int(today_used or 0),
+            "daily_upload_limit": 5,
+            "daily_upload_remaining": max(0, 5 - int(today_used or 0)),
+            "recent_uploads": [
+                {
+                    "id": f.id,
+                    "name": f.name,
+                    "status": f.status,
+                    "download_count": f.download_count or 0,
+                }
+                for f in recent_rows
+            ],
+        }
+
     raise ValueError(f"未知工具: {name}")
+
+
+@router.get("/auth/session/{code}")
+async def get_auth_session_status(code: str):
+    """前端授权页查询一次性授权码是否有效"""
+    _cleanup_expired_auth_sessions()
+    clean_code = code.strip().upper()
+    session = _AUTH_SESSIONS.get(clean_code)
+    if not session:
+        return {"valid": False, "status": "expired"}
+    return {
+        "valid": True,
+        "status": session["status"],
+        "expires_in_hours": MCP_AUTH_HOURS,
+    }
+
+
+@router.post("/auth/approve")
+async def approve_mcp_auth(
+    payload: Optional[Dict[str, Any]] = Body(default=None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_with_ban_check),
+):
+    """用户确认 24 小时一次性 MCP 授权（必须携带有效的 AI 会话 code）"""
+    _cleanup_expired_auth_sessions()
+    body = payload or {}
+    code = str(body.get("code") or "").strip().upper()
+    if not code:
+        raise HTTPException(status_code=400, detail="缺少授权会话编号，请通过 AI 客户端生成专用授权链接访问")
+
+    session = _AUTH_SESSIONS.get(code)
+    if not session:
+        raise HTTPException(status_code=400, detail="授权链接已过期或无效，请让 AI 重新生成")
+    if session.get("status") == "approved":
+        raise HTTPException(status_code=400, detail="该授权链接已确认过，请勿重复使用")
+
+    expires_delta = timedelta(hours=MCP_AUTH_HOURS)
+    expires_at_dt = datetime.now(timezone.utc) + expires_delta
+    expires_at = expires_at_dt.isoformat()
+    grant_id = f"psg_{secrets.token_urlsafe(24)}"
+    _ACTIVE_GRANTS[grant_id] = {
+        "user_id": current_user.id,
+        "username": current_user.username,
+        "expires_at": expires_at_dt,
+    }
+
+    session["status"] = "approved"
+    session["mcp_token"] = grant_id
+    session["token_expires_at"] = expires_at
+    session["username"] = current_user.username
+
+    return {
+        "approved": True,
+        "code": code,
+        "expires_in_hours": MCP_AUTH_HOURS,
+        "expires_at": expires_at,
+        "username": current_user.username,
+    }
 
 
 @router.get("")
@@ -226,6 +447,8 @@ async def mcp_info(request: Request):
         "version": MCP_SERVER_INFO["version"],
         "transport": "streamable-http",
         "endpoint": endpoint,
+        "auth_url": f"{base_url}/mcp-auth",
+        "auth_ttl_hours": MCP_AUTH_HOURS,
         "tools": [t["name"] for t in MCP_TOOLS],
         "client_config": {
             "mcpServers": {

@@ -32,6 +32,16 @@ PaperShare exposes a read-only Streamable HTTP MCP endpoint at `/mcp`:
 | `search_materials` | `keyword?`, `category_id?`, `limit?` (1–20) | Search approved materials by course name, exam keyword, or category |
 | `get_material_detail` | `file_id` (required) | Get full metadata, description, file size, cover preview URL, and detail page link |
 | `get_platform_stats` | none | Get total approved materials, cumulative downloads, and top materials |
+| `request_user_auth` | none | Generate a one-time 24h authorization URL (`/mcp-auth?code=...`) for user-specific queries |
+| `check_auth_status` | `code` (required) | Claim the one-time 24h `mcp_token` once the user clicks "Approve" in the browser |
+| `get_my_profile` | `mcp_token` (required) | Read the user's points, remaining daily upload quota, and recent uploads |
+
+### One-Time 24-Hour Authorization Flow
+
+When the user asks for personal information (e.g., *"查一下我今天还能传几份资料"* or *"看看我的积分和上传记录"*):
+1. Call `request_user_auth` to receive `code` and `auth_url`.
+2. Send `auth_url` to the user and ask them to open it in their browser and click **确认授权 (24h)**.
+3. Once confirmed, call `check_auth_status(code)` to claim the 24-hour `mcp_token`, then pass it to `get_my_profile(mcp_token)`.
 
 ## 2. REST API Fallback (When MCP Is Unavailable)
 

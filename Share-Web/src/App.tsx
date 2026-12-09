@@ -11,6 +11,7 @@ import MatchPage from "@/pages/match";
 import ChatPage from "@/pages/chat";
 import AgreementPage from "@/pages/agreement";
 import ShowPage from "@/pages/show";
+import McpAuthPage from "@/pages/mcp-auth";
 import AdminPage from "@/pages/admin";
 import ProfileIndexPage from "@/pages/profile/index";
 import ProfileUploadsPage from "@/pages/profile/uploads";
@@ -58,6 +59,7 @@ function App() {
       />
       <Route element={<AgreementPage />} path="/agreement" />
       <Route element={<ShowPage />} path="/show" />
+      <Route element={<McpAuthPage />} path="/mcp-auth" />
 
       <Route
         element={
