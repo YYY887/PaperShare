@@ -103,9 +103,26 @@ export default function UploadPage() {
   };
 
   const ALLOWED_UPLOAD_EXTS = [".pdf", ".doc", ".docx"];
+  const isAndroid =
+    typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+
+  const inferExtFromFile = (f: File): string => {
+    if (f.name.includes(".")) {
+      const ext = f.name.slice(f.name.lastIndexOf(".")).toLowerCase();
+      if (ALLOWED_UPLOAD_EXTS.includes(ext)) return ext;
+    }
+    const mime = (f.type || "").toLowerCase();
+    if (mime === "application/pdf") return ".pdf";
+    if (mime === "application/msword") return ".doc";
+    if (mime.includes("wordprocessingml")) return ".docx";
+    return f.name.includes(".")
+      ? f.name.slice(f.name.lastIndexOf(".")).toLowerCase()
+      : "";
+  };
 
   const applySelectedFile = (f: File) => {
-    const ext = f.name.includes(".") ? f.name.slice(f.name.lastIndexOf(".")).toLowerCase() : "";
+    const ext = inferExtFromFile(f);
     if (!ALLOWED_UPLOAD_EXTS.includes(ext)) {
       toastError({ message: "仅支持上传 PDF 和 Word（.pdf、.doc、.docx）文件" });
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -116,7 +133,6 @@ export default function UploadPage() {
       ...p,
       file: f,
       name: p.name || f.name.replace(/\.[^/.]+$/, ""),
-      // Keep extension from uploaded file for display
     }));
     setFileExt(ext);
   };
@@ -166,17 +182,27 @@ export default function UploadPage() {
       return;
     }
     setUploading(true);
+    setUploadProgress(0);
     try {
       const fd = new FormData();
+      const inferredExt = inferExtFromFile(form.file);
+      const uploadFilename = form.file.name.includes(".")
+        ? form.file.name
+        : `${form.name.trim() || "document"}${inferredExt}`;
 
-      fd.append("file", form.file);
+      fd.append("file", form.file, uploadFilename);
       fd.append("name", form.name);
       fd.append("description", form.description);
       if (form.category_id) fd.append("category_id", form.category_id);
       fd.append("ai_summary", "1");
       await api.post("/files/upload", fd, {
-        headers: { "Content-Type": "multipart/form-data" },
+        onUploadProgress: (evt) => {
+          if (evt.total && evt.total > 0) {
+            setUploadProgress(Math.min(99, Math.round((evt.loaded * 100) / evt.total)));
+          }
+        },
       });
+      setUploadProgress(100);
       toastSuccess("上传成功", "等待管理员审核");
       resetForm();
       navigate("/");
@@ -184,6 +210,7 @@ export default function UploadPage() {
       toastError(err, "上传失败");
     } finally {
       setUploading(false);
+      setUploadProgress(null);
     }
   };
 
@@ -270,12 +297,29 @@ export default function UploadPage() {
             )}
             <input
               ref={fileInputRef}
-              accept=".pdf,.doc,.docx"
-              className="hidden"
+              accept={
+                isAndroid
+                  ? undefined
+                  : ".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              }
+              className="sr-only"
               type="file"
               onChange={handleFileSelect}
             />
           </label>
+          {uploadProgress !== null && (
+            <div className="mt-2.5 space-y-1">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-default-200 dark:bg-default-100/20">
+                <div
+                  className="h-full rounded-full bg-primary transition-all duration-200"
+                  style={{ width: `${uploadProgress}%` }}
+                />
+              </div>
+              <p className="text-right text-[11px] tabular-nums text-default-500">
+                上传进度 {uploadProgress}%
+              </p>
+            </div>
+          )}
         </div>
 
         {/* 名称 */}

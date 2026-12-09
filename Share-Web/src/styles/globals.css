@@ -27,16 +27,16 @@ body {
 }
 
 html.dark {
-  --bg: #09090b;
-  --bg-soft: #0f0f12;
-  --fg: #fafafa;
+  --bg: #18181b;
+  --bg-soft: #1f1f23;
+  --fg: #f4f4f5;
   --fg-muted: #a1a1aa;
-  --border: rgba(255, 255, 255, 0.08);
-  --card: #131317;
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.3);
-  --shadow-md: 0 4px 16px -4px rgb(0 0 0 / 0.5), 0 2px 4px -2px rgb(0 0 0 / 0.3);
-  --shadow-lg: 0 12px 40px -12px rgb(0 0 0 / 0.6), 0 4px 8px -4px rgb(0 0 0 / 0.4);
-  --glow: radial-gradient(800px circle at var(--mx, 50%) var(--my, 0%), rgba(129, 140, 248, 0.10), transparent 50%);
+  --border: rgba(255, 255, 255, 0.09);
+  --card: #232329;
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.25);
+  --shadow-md: 0 4px 16px -4px rgb(0 0 0 / 0.4), 0 2px 4px -2px rgb(0 0 0 / 0.25);
+  --shadow-lg: 0 12px 40px -12px rgb(0 0 0 / 0.5), 0 4px 8px -4px rgb(0 0 0 / 0.3);
+  --glow: radial-gradient(800px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 255, 255, 0.05), transparent 50%);
 }
 
 body {

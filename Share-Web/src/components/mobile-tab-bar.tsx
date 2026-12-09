@@ -1,6 +1,6 @@
 import { useNavigate, useLocation } from "react-router-dom";
 import clsx from "clsx";
-import { Home, Upload, MessageCircle, User as UserIcon } from "lucide-react";
+import { Home, Upload, User as UserIcon } from "lucide-react";
 
 import { useAuth } from "@/contexts/AuthContext";
 
@@ -14,7 +14,6 @@ interface TabItem {
 const TABS: TabItem[] = [
   { href: "/", label: "首页", icon: Home },
   { href: "/upload", label: "上传", icon: Upload, protected: true },
-  { href: "/chat", label: "聊天", icon: MessageCircle, protected: true },
   { href: "/profile", label: "我的", icon: UserIcon, protected: true },
 ];
 
@@ -39,7 +38,7 @@ export function MobileTabBar() {
       aria-label="底部导航"
       className="glass fixed inset-x-0 bottom-0 z-40 pb-[env(safe-area-inset-bottom)] sm:hidden"
     >
-      <ul className="grid h-16 grid-cols-4">
+      <ul className="grid h-16 grid-cols-3">
         {TABS.map((item) => {
           const active = isActive(item.href);
           const Icon = item.icon;

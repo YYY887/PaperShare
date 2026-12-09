@@ -89,12 +89,18 @@ class QiniuClient:
             return uuid.uuid4().hex
         return clean_name
 
+    def _safe_relative_key(self, key: str) -> str:
+        parts = [p for p in (key or "").replace("\\", "/").split("/") if p and p not in (".", "..")]
+        return "/".join(parts)
+
     def _resolve_local_path(self, key: str) -> Path:
         if not self.local_dir:
             raise Exception("本地存储未初始化")
-        safe_name = Path((key or "").replace("\\", "/")).name
-        target = (self.local_dir / safe_name).resolve()
-        if target.parent != self.local_dir:
+        rel = self._safe_relative_key(key)
+        if not rel:
+            raise ValueError("非法文件路径")
+        target = (self.local_dir / rel).resolve()
+        if not target.is_relative_to(self.local_dir):
             raise ValueError("非法文件路径")
         return target
 
@@ -161,16 +167,23 @@ class QiniuClient:
     def upload_file(self, file_data: bytes, filename: str) -> dict:
         """上传文件（按 STORAGE_TYPE 自动路由到本地磁盘或七牛云，均使用原文件名）。"""
         key = self._safe_key(filename)
+        return self.upload_key(key, file_data, original_name=filename)
+
+    def upload_key(self, key: str, file_data: bytes, original_name: str | None = None) -> dict:
+        """按指定存储 Key（可包含目录前缀，如 缓存图/cover-1.png）上传文件。"""
+        clean_key = self._safe_relative_key(key) or uuid.uuid4().hex
+        orig = original_name or Path(clean_key).name
 
         if self.is_local:
             try:
-                target = self._resolve_local_path(key)
+                target = self._resolve_local_path(clean_key)
+                target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(file_data)
                 return {
                     "success": True,
-                    "key": key,
-                    "url": self._build_local_url(key),
-                    "original_name": filename,
+                    "key": clean_key,
+                    "url": self._build_local_url(clean_key),
+                    "original_name": orig,
                 }
             except Exception as e:
                 return {"success": False, "error": f"本地文件保存失败: {e}"}
@@ -179,21 +192,38 @@ class QiniuClient:
             return {"success": False, "error": "七牛云未正确配置"}
 
         try:
-            token = self.get_upload_token(key)
-            ret, info = put_data(token, key, file_data)
+            token = self.get_upload_token(clean_key)
+            ret, info = put_data(token, clean_key, file_data)
         except Exception as e:
             return {"success": False, "error": f"七牛云上传异常（可检查网络/AK配置或改用 STORAGE_TYPE=local）: {e}"}
 
         if info.status_code == 200:
             domain = self._ensure_domain()
-            encoded_key = quote(key, safe="/")
+            encoded_key = quote(clean_key, safe="/")
             return {
                 "success": True,
-                "key": key,
+                "key": clean_key,
                 "url": f"{domain}/{encoded_key}",
-                "original_name": filename,
+                "original_name": orig,
             }
         return {"success": False, "error": str(info)}
+
+    async def download_key(self, key: str) -> bytes | None:
+        """从当前存储（本地或七牛云）拉取指定 Key 的字节内容，不存在时返回 None。"""
+        if self.is_local:
+            return self.read_local_file(key)
+        if not self.auth:
+            return None
+        try:
+            import httpx
+            url = self.get_file_url(key)
+            async with httpx.AsyncClient(timeout=15) as client:
+                resp = await client.get(url)
+                if resp.status_code == 200:
+                    return resp.content
+        except Exception:
+            return None
+        return None
 
     def delete_file(self, key: str) -> bool:
         """删除文件。"""

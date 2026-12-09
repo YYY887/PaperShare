@@ -869,7 +869,7 @@ async def delete_file(
     await db.execute(delete(PointRecord).where(PointRecord.related_file_id == file_id))
     
     qiniu_client.delete_file(file.qiniu_key)
-    # 删除预览与封面缓存
+    # 删除预览与封面缓存（本地磁盘 + 存储桶 缓存图/ 目录）
     try:
         from pathlib import Path
 
@@ -882,6 +882,7 @@ async def delete_file(
             cache_path = preview_dir / cache_name
             if cache_path.exists():
                 cache_path.unlink()
+            qiniu_client.delete_file(f"缓存图/{cache_name}")
     except Exception:
         pass
 
@@ -1113,11 +1114,28 @@ def _render_docx_first_page_fallback(ext: str, content: bytes, name: str) -> byt
         return tmp_buf.getvalue()
 
 
+CACHE_BUCKET_PREFIX = "缓存图"
+
+
 async def _get_or_create_preview_pdf_bytes(file: File, cache_dir, file_ts_epoch: float) -> tuple[bytes, bool]:
-    """获取或生成单页 PDF 预览字节，返回 (pdf_bytes, cache_hit)。"""
+    """获取或生成单页 PDF 预览字节，返回 (pdf_bytes, cache_hit)。
+
+    优先读取本地缓存，其次读取存储桶 `缓存图/` 目录，均未命中时从原文件生成并双写缓存。
+    """
     cache_path = cache_dir / f"preview-{file.id}.pdf"
+    bucket_preview_key = f"{CACHE_BUCKET_PREFIX}/preview-{file.id}.pdf"
+
     if cache_path.exists() and cache_path.stat().st_mtime >= file_ts_epoch - 1:
         return cache_path.read_bytes(), True
+
+    if not qiniu_client.is_local:
+        remote_pdf = await qiniu_client.download_key(bucket_preview_key)
+        if remote_pdf:
+            try:
+                cache_path.write_bytes(remote_pdf)
+            except Exception:
+                pass
+            return remote_pdf, True
 
     # 拉取原文件
     if qiniu_client.is_local:
@@ -1279,6 +1297,11 @@ async def _get_or_create_preview_pdf_bytes(file: File, cache_dir, file_ts_epoch:
         except Exception as cache_err:
             print(f"[preview] cache write failed file_id={file.id} err={cache_err}")
 
+        if not qiniu_client.is_local:
+            upload_res = qiniu_client.upload_key(bucket_preview_key, final_bytes)
+            if not upload_res.get("success"):
+                print(f"[preview] bucket cache upload failed file_id={file.id}: {upload_res.get('error')}")
+
         return final_bytes, False
 
     except HTTPException:
@@ -1310,12 +1333,19 @@ async def pregenerate_preview_and_cover(file_id: int) -> None:
 
             pdf_bytes, _ = await _get_or_create_preview_pdf_bytes(file, cache_dir, file_ts_epoch)
             cover_path = cache_dir / f"cover-{file_id}.png"
+            bucket_cover_key = f"{CACHE_BUCKET_PREFIX}/cover-{file_id}.png"
             if not cover_path.exists() or cover_path.stat().st_mtime < file_ts_epoch - 1:
-                doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
-                if doc.page_count > 0:
-                    pix = doc[0].get_pixmap(matrix=pymupdf.Matrix(1.2, 1.2), alpha=False)
-                    cover_path.write_bytes(pix.tobytes("png"))
-                doc.close()
+                png_bytes = None if qiniu_client.is_local else await qiniu_client.download_key(bucket_cover_key)
+                if not png_bytes:
+                    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+                    if doc.page_count > 0:
+                        pix = doc[0].get_pixmap(matrix=pymupdf.Matrix(1.2, 1.2), alpha=False)
+                        png_bytes = pix.tobytes("png")
+                    doc.close()
+                    if png_bytes and not qiniu_client.is_local:
+                        qiniu_client.upload_key(bucket_cover_key, png_bytes)
+                if png_bytes:
+                    cover_path.write_bytes(png_bytes)
             print(f"✓ 已自动生成预览与封面缓存: file_id={file_id}")
     except Exception as e:
         print(f"[preview] 自动预生成失败 file_id={file_id}: {e}")
@@ -1390,6 +1420,23 @@ async def preview_file_cover_image(
             },
         )
 
+    bucket_cover_key = f"{CACHE_BUCKET_PREFIX}/cover-{file_id}.png"
+    if not qiniu_client.is_local:
+        remote_cover = await qiniu_client.download_key(bucket_cover_key)
+        if remote_cover:
+            try:
+                cover_path.write_bytes(remote_cover)
+            except Exception:
+                pass
+            return StreamingResponse(
+                io.BytesIO(remote_cover),
+                media_type="image/png",
+                headers={
+                    "Cache-Control": "public, max-age=3600",
+                    "X-Cover-Cache": "bucket-hit",
+                },
+            )
+
     pdf_bytes, _ = await _get_or_create_preview_pdf_bytes(file, cache_dir, file_ts_epoch)
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     if doc.page_count == 0:
@@ -1403,6 +1450,11 @@ async def preview_file_cover_image(
         cover_path.write_bytes(png_bytes)
     except Exception as cache_err:
         print(f"[cover] cache write failed file_id={file_id} err={cache_err}")
+
+    if not qiniu_client.is_local:
+        upload_res = qiniu_client.upload_key(bucket_cover_key, png_bytes)
+        if not upload_res.get("success"):
+            print(f"[cover] bucket cache upload failed file_id={file_id}: {upload_res.get('error')}")
 
     return StreamingResponse(
         io.BytesIO(png_bytes),

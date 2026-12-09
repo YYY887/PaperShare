@@ -42,6 +42,18 @@ flowchart LR
 
 ---
 
+## 界面预览
+
+| 首页（亮色模式） | 首页（暗夜模式） |
+| :---: | :---: |
+| ![首页亮色模式](docs/screenshots/home-light.png) | ![首页暗夜模式](docs/screenshots/home-dark.png) |
+
+**资料详情与首页图片直出预览：**
+
+![资料详情预览](docs/screenshots/file-detail.png)
+
+---
+
 ## 仓库结构
 
 ```text

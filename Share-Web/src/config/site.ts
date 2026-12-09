@@ -16,14 +16,6 @@ export const siteConfig = {
       label: "个人中心",
       href: "/profile",
     },
-    {
-      label: "聊天室",
-      href: "/chat",
-    },
-     {
-      label: "软件下载",
-      href: "/downloads",
-    },
   ],
   links: {
     github: "https://github.com/papershare",

@@ -13,7 +13,6 @@ import {
   Megaphone,
   Download,
   Heart,
-  MessageCircle,
   Sparkles,
   CalendarCheck,
   CalendarPlus,
@@ -109,7 +108,7 @@ function FileCoverThumb({
   return (
     <img
       alt={getDisplayFileName(file.name, file.file_type)}
-      className={`bg-white object-cover object-top ${className || ""}`}
+      className={`bg-white object-cover object-top dark:brightness-[0.94] ${className || ""}`}
       loading="lazy"
       src={getFileCoverUrl(file.id)}
       onError={() => setFailed(true)}
@@ -791,14 +790,14 @@ function FileCard({
       onClick={onClick}
       type="button"
     >
-      {/* 资料首页预览封面 */}
-      <div className="relative h-36 w-full overflow-hidden border-b border-[var(--border)] bg-default-50/70 dark:bg-default-100/10 sm:h-40">
+      {/* 资料首页预览封面（竖版大预览） */}
+      <div className="relative aspect-[4/5] w-full overflow-hidden border-b border-[var(--border)] bg-default-50/70 dark:bg-default-100/10">
         <FileCoverThumb
           className="h-full w-full transition-transform duration-500 group-hover:scale-[1.03]"
           file={file}
-          iconSize={48}
+          iconSize={52}
         />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/15 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/15 to-transparent" />
         <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5">
           {isDocOrPdf && (
             <span className="rounded-md bg-background/90 px-1.5 py-0.5 text-[10px] font-semibold text-primary shadow-xs backdrop-blur-sm">
@@ -813,18 +812,15 @@ function FileCard({
         </div>
       </div>
 
-      <div className="flex flex-1 flex-col p-3.5 sm:p-4">
-        <h3 className="mb-1.5 line-clamp-2 break-all text-[13px] font-semibold leading-snug text-foreground transition-colors group-hover:text-primary sm:text-[14px]">
+      {/* 底部信息：标题 + 发布者与点赞/下载数据 */}
+      <div className="flex flex-1 flex-col justify-between gap-2.5 p-3 sm:p-3.5">
+        <h3 className="line-clamp-2 break-all text-[13px] font-semibold leading-snug text-foreground transition-colors group-hover:text-primary sm:text-[14px]">
           {getDisplayFileName(file.name, file.file_type)}
         </h3>
 
-        <p className="mb-3 line-clamp-2 min-h-[2.25rem] text-[12px] leading-relaxed text-default-500">
-          {file.description || "点击查看资料详情与首页预览"}
-        </p>
-
-        <div className="mt-auto">
-          <div className="mb-2.5 flex items-center gap-1.5">
-            <Avatar className="h-5 w-5" size="sm">
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-2 text-[11px] text-default-500">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Avatar className="h-4 w-4 shrink-0" size="sm">
               <Avatar.Image
                 alt={file.uploader_name}
                 src={avatarUrl(file.uploader_name, file.uploader_avatar)}
@@ -834,30 +830,20 @@ function FileCard({
             <span className="truncate text-[11px] font-medium text-default-600">
               {file.uploader_name}
             </span>
-            <span className="ml-auto whitespace-nowrap rounded bg-default-100/70 px-1.5 py-0.5 text-[10px] tabular-nums text-default-500 dark:bg-default-100/15">
-              {formatFileSize(file.file_size)}
-            </span>
           </div>
 
-          <div className="flex items-center justify-between border-t border-[var(--border)] pt-2.5 text-[11px] text-default-500">
-            <div className="flex items-center gap-3">
-              <span className="inline-flex items-center gap-1">
-                <Download className="h-3 w-3" strokeWidth={2} />
-                <span className="tabular-nums">{file.download_count}</span>
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Heart
-                  className={`h-3 w-3 ${isLiked ? "fill-rose-500 text-rose-500" : ""}`}
-                  strokeWidth={2}
-                />
-                <span className="tabular-nums">{file.like_count}</span>
-              </span>
-              <span className="hidden items-center gap-1 sm:inline-flex">
-                <MessageCircle className="h-3 w-3" strokeWidth={2} />
-                <span className="tabular-nums">{file.comment_count}</span>
-              </span>
-            </div>
-            <span className="text-[10px] text-default-400">{formatDate(file.created_at)}</span>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="inline-flex items-center gap-0.5">
+              <Download className="h-3 w-3" strokeWidth={2} />
+              <span className="tabular-nums">{file.download_count}</span>
+            </span>
+            <span className="inline-flex items-center gap-0.5">
+              <Heart
+                className={`h-3 w-3 ${isLiked ? "fill-rose-500 text-rose-500" : ""}`}
+                strokeWidth={2}
+              />
+              <span className="tabular-nums">{file.like_count}</span>
+            </span>
           </div>
         </div>
       </div>

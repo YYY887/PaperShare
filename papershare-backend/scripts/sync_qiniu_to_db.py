@@ -67,6 +67,8 @@ async def sync_bucket(with_covers: bool = False):
         folders_found = []
         for item in items:
             key = item.get("key", "")
+            if key.startswith("缓存图/"):
+                continue
             if "/" in key:
                 folder = key.split("/", 1)[0].strip()
                 if folder and folder not in folders_found:
@@ -85,7 +87,7 @@ async def sync_bucket(with_covers: bool = False):
         # 导入文件记录
         for item in items:
             key = item.get("key", "")
-            if not key or key.endswith("/"):
+            if not key or key.endswith("/") or key.startswith("缓存图/"):
                 continue
 
             basename = key.rsplit("/", 1)[-1]
