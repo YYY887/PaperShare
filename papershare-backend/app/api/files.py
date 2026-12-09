@@ -1116,6 +1116,70 @@ def _render_docx_first_page_fallback(ext: str, content: bytes, name: str) -> byt
 
 CACHE_BUCKET_PREFIX = "缓存图"
 
+import asyncio
+_PREVIEW_LOCKS: dict[int, asyncio.Lock] = {}
+_PREVIEW_SEM: asyncio.Semaphore | None = None
+
+
+def _get_preview_lock(file_id: int) -> asyncio.Lock:
+    lock = _PREVIEW_LOCKS.get(file_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _PREVIEW_LOCKS[file_id] = lock
+    return lock
+
+
+def _get_preview_sem() -> asyncio.Semaphore:
+    global _PREVIEW_SEM
+    if _PREVIEW_SEM is None:
+        _PREVIEW_SEM = asyncio.Semaphore(4)
+    return _PREVIEW_SEM
+
+
+def _extract_pdf_first_page_sync(content: bytes) -> bytes:
+    import pymupdf  # type: ignore
+
+    src = pymupdf.open(stream=content, filetype="pdf")
+    try:
+        if src.page_count == 0:
+            raise HTTPException(status_code=400, detail="PDF 无内容")
+        out = pymupdf.open()
+        try:
+            out.insert_pdf(src, from_page=0, to_page=0)
+            return out.tobytes()
+        finally:
+            out.close()
+    finally:
+        src.close()
+
+
+def _render_pdf_cover_png_sync(pdf_bytes: bytes) -> bytes:
+    import pymupdf  # type: ignore
+
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        if doc.page_count == 0:
+            return b""
+        pix = doc[0].get_pixmap(matrix=pymupdf.Matrix(1.2, 1.2), alpha=False)
+        return pix.tobytes("png")
+    finally:
+        doc.close()
+
+
+def _atomic_write_bytes(target_path, data: bytes) -> None:
+    tmp_path = target_path.with_suffix(target_path.suffix + ".tmp")
+    tmp_path.write_bytes(data)
+    tmp_path.replace(target_path)
+
+
+async def _upload_cache_async(key: str, data: bytes) -> None:
+    try:
+        res = await asyncio.to_thread(qiniu_client.upload_key, key, data)
+        if not res.get("success"):
+            print(f"[cache] bucket upload failed key={key}: {res.get('error')}")
+    except Exception as e:
+        print(f"[cache] bucket upload error key={key}: {e}")
+
 
 async def _get_or_create_preview_pdf_bytes(file: File, cache_dir, file_ts_epoch: float) -> tuple[bytes, bool]:
     """获取或生成单页 PDF 预览字节，返回 (pdf_bytes, cache_hit)。
@@ -1126,20 +1190,29 @@ async def _get_or_create_preview_pdf_bytes(file: File, cache_dir, file_ts_epoch:
     bucket_preview_key = f"{CACHE_BUCKET_PREFIX}/preview-{file.id}.pdf"
 
     if cache_path.exists() and cache_path.stat().st_mtime >= file_ts_epoch - 1:
-        return cache_path.read_bytes(), True
+        return await asyncio.to_thread(cache_path.read_bytes), True
 
-    if not qiniu_client.is_local:
-        remote_pdf = await qiniu_client.download_key(bucket_preview_key)
-        if remote_pdf:
-            try:
-                cache_path.write_bytes(remote_pdf)
-            except Exception:
-                pass
-            return remote_pdf, True
+    async with _get_preview_lock(file.id):
+        if cache_path.exists() and cache_path.stat().st_mtime >= file_ts_epoch - 1:
+            return await asyncio.to_thread(cache_path.read_bytes), True
 
+        if not qiniu_client.is_local:
+            remote_pdf = await qiniu_client.download_key(bucket_preview_key)
+            if remote_pdf:
+                try:
+                    await asyncio.to_thread(_atomic_write_bytes, cache_path, remote_pdf)
+                except Exception:
+                    pass
+                return remote_pdf, True
+
+        async with _get_preview_sem():
+            return await _generate_preview_pdf_locked(file, cache_path, bucket_preview_key)
+
+
+async def _generate_preview_pdf_locked(file: File, cache_path, bucket_preview_key: str) -> tuple[bytes, bool]:
     # 拉取原文件
     if qiniu_client.is_local:
-        content = qiniu_client.read_local_file(file.qiniu_key)
+        content = await asyncio.to_thread(qiniu_client.read_local_file, file.qiniu_key)
         if content is None:
             raise HTTPException(status_code=404, detail="本地文件不存在")
     else:
@@ -1170,16 +1243,7 @@ async def _get_or_create_preview_pdf_bytes(file: File, cache_dir, file_ts_epoch:
     final_bytes: bytes = b""
     try:
         if ext == "pdf":
-            import pymupdf  # type: ignore
-
-            src = pymupdf.open(stream=content, filetype="pdf")
-            if src.page_count == 0:
-                raise HTTPException(status_code=400, detail="PDF 无内容")
-            out = pymupdf.open()
-            out.insert_pdf(src, from_page=0, to_page=0)
-            final_bytes = out.tobytes()
-            out.close()
-            src.close()
+            final_bytes = await asyncio.to_thread(_extract_pdf_first_page_sync, content)
 
         elif ext in ("doc", "docx"):
             from pathlib import Path
@@ -1280,8 +1344,11 @@ async def _get_or_create_preview_pdf_bytes(file: File, cache_dir, file_ts_epoch:
                 src.close()
 
             if not final_bytes:
-                final_bytes = _render_docx_first_page_fallback(
-                    ext=ext, content=content, name=name
+                final_bytes = await asyncio.to_thread(
+                    _render_docx_first_page_fallback,
+                    ext,
+                    content,
+                    name,
                 )
 
         else:
@@ -1293,14 +1360,12 @@ async def _get_or_create_preview_pdf_bytes(file: File, cache_dir, file_ts_epoch:
             raise HTTPException(status_code=500, detail="生成预览失败：内容为空")
 
         try:
-            cache_path.write_bytes(final_bytes)
+            await asyncio.to_thread(_atomic_write_bytes, cache_path, final_bytes)
         except Exception as cache_err:
             print(f"[preview] cache write failed file_id={file.id} err={cache_err}")
 
         if not qiniu_client.is_local:
-            upload_res = qiniu_client.upload_key(bucket_preview_key, final_bytes)
-            if not upload_res.get("success"):
-                print(f"[preview] bucket cache upload failed file_id={file.id}: {upload_res.get('error')}")
+            asyncio.create_task(_upload_cache_async(bucket_preview_key, final_bytes))
 
         return final_bytes, False
 
@@ -1393,7 +1458,7 @@ async def preview_file_cover_image(
     """生成文件首页 PNG 封面图并缓存，供首页卡片和轮播展示。"""
     import io
     from pathlib import Path
-    import pymupdf  # type: ignore
+    from fastapi.responses import FileResponse
 
     result = await db.execute(select(File).where(File.id == file_id))
     file = result.scalar_one_or_none()
@@ -1411,8 +1476,8 @@ async def preview_file_cover_image(
     file_ts_epoch = file_ts.timestamp() if file_ts else 0
 
     if cover_path.exists() and cover_path.stat().st_mtime >= file_ts_epoch - 1:
-        return StreamingResponse(
-            cover_path.open("rb"),
+        return FileResponse(
+            cover_path,
             media_type="image/png",
             headers={
                 "Cache-Control": "public, max-age=3600",
@@ -1421,49 +1486,54 @@ async def preview_file_cover_image(
         )
 
     bucket_cover_key = f"{CACHE_BUCKET_PREFIX}/cover-{file_id}.png"
-    if not qiniu_client.is_local:
-        remote_cover = await qiniu_client.download_key(bucket_cover_key)
-        if remote_cover:
-            try:
-                cover_path.write_bytes(remote_cover)
-            except Exception:
-                pass
-            return StreamingResponse(
-                io.BytesIO(remote_cover),
+    async with _get_preview_lock(file_id * 100000 + 1):
+        if cover_path.exists() and cover_path.stat().st_mtime >= file_ts_epoch - 1:
+            return FileResponse(
+                cover_path,
                 media_type="image/png",
                 headers={
                     "Cache-Control": "public, max-age=3600",
-                    "X-Cover-Cache": "bucket-hit",
+                    "X-Cover-Cache": "hit",
                 },
             )
 
-    pdf_bytes, _ = await _get_or_create_preview_pdf_bytes(file, cache_dir, file_ts_epoch)
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
-    if doc.page_count == 0:
-        doc.close()
-        raise HTTPException(status_code=400, detail="无法生成封面")
-    pix = doc[0].get_pixmap(matrix=pymupdf.Matrix(1.2, 1.2), alpha=False)
-    png_bytes = pix.tobytes("png")
-    doc.close()
+        if not qiniu_client.is_local:
+            remote_cover = await qiniu_client.download_key(bucket_cover_key)
+            if remote_cover:
+                try:
+                    await asyncio.to_thread(_atomic_write_bytes, cover_path, remote_cover)
+                except Exception:
+                    pass
+                return StreamingResponse(
+                    io.BytesIO(remote_cover),
+                    media_type="image/png",
+                    headers={
+                        "Cache-Control": "public, max-age=3600",
+                        "X-Cover-Cache": "bucket-hit",
+                    },
+                )
 
-    try:
-        cover_path.write_bytes(png_bytes)
-    except Exception as cache_err:
-        print(f"[cover] cache write failed file_id={file_id} err={cache_err}")
+        pdf_bytes, _ = await _get_or_create_preview_pdf_bytes(file, cache_dir, file_ts_epoch)
+        png_bytes = await asyncio.to_thread(_render_pdf_cover_png_sync, pdf_bytes)
+        if not png_bytes:
+            raise HTTPException(status_code=400, detail="无法生成封面")
 
-    if not qiniu_client.is_local:
-        upload_res = qiniu_client.upload_key(bucket_cover_key, png_bytes)
-        if not upload_res.get("success"):
-            print(f"[cover] bucket cache upload failed file_id={file_id}: {upload_res.get('error')}")
+        try:
+            await asyncio.to_thread(_atomic_write_bytes, cover_path, png_bytes)
+        except Exception as cache_err:
+            print(f"[cover] cache write failed file_id={file_id} err={cache_err}")
 
-    return StreamingResponse(
-        io.BytesIO(png_bytes),
-        media_type="image/png",
-        headers={
-            "Cache-Control": "public, max-age=3600",
-            "X-Cover-Cache": "miss",
-        },
-    )
+        if not qiniu_client.is_local:
+            asyncio.create_task(_upload_cache_async(bucket_cover_key, png_bytes))
+
+        return StreamingResponse(
+            io.BytesIO(png_bytes),
+            media_type="image/png",
+            headers={
+                "Cache-Control": "public, max-age=3600",
+                "X-Cover-Cache": "miss",
+            },
+        )
 
 
 @router.get("/local-download/{file_key:path}")
