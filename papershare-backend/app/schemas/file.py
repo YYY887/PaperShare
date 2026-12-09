@@ -28,6 +28,7 @@ class FileResponse(BaseModel):
     created_at: Optional[datetime] = None
     reviewed_by_ai: Optional[bool] = False
     ai_reason: Optional[str] = None
+    cover_url: Optional[str] = None
 
 class FileReview(BaseModel):
     status: str  # approved/rejected

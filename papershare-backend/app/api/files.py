@@ -332,6 +332,16 @@ async def list_my_downloads(
         "created_at": r.DownloadRecord.created_at
     } for r in records]
 
+def _get_direct_cover_url(file_id: int) -> Optional[str]:
+    """返回七牛云缓存图直连签名 URL（本地存储模式返回 None）。"""
+    if qiniu_client.is_local or not qiniu_client.auth:
+        return None
+    try:
+        return qiniu_client.get_file_url(f"{CACHE_BUCKET_PREFIX}/cover-{file_id}.png", expires=3600)
+    except Exception:
+        return None
+
+
 @router.get("/", response_model=list[FileResponse])
 async def list_files(
     category_id: Optional[int] = None,
@@ -404,6 +414,7 @@ async def list_files(
             'created_at': f.created_at if f.created_at and str(f.created_at) != '0000-00-00 00:00:00' else datetime.utcnow(),
             'reviewed_by_ai': f.reviewed_by_ai or False,
             'ai_reason': f.ai_reason,
+            'cover_url': _get_direct_cover_url(f.id) if f.status == 'approved' else None,
         }
         response_list.append(file_data)
     
@@ -668,7 +679,8 @@ async def get_file_detail(
         'like_count': file.like_count or 0,
         'comment_count': file.comment_count or 0,
         'created_at': file.created_at if file.created_at and str(file.created_at) != '0000-00-00 00:00:00' else datetime.utcnow(),
-        'reviewed_by_ai': file.reviewed_by_ai or False
+        'reviewed_by_ai': file.reviewed_by_ai or False,
+        'cover_url': _get_direct_cover_url(file.id) if file.status == 'approved' else None,
     }
 
 @router.post("/{file_id}/ai-review")

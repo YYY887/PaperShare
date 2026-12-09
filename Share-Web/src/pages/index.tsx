@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { Card } from "@heroui/react/card";
 import { Button } from "@heroui/react/button";
@@ -59,6 +59,7 @@ interface FileItem {
   like_count: number;
   comment_count: number;
   created_at: string;
+  cover_url?: string;
 }
 
 interface Announcement {
@@ -86,13 +87,16 @@ function FileCoverThumb({
   className?: string;
   iconSize?: number;
 }) {
-  const [failed, setFailed] = useState(false);
+  // 优先直连七牛云 CDN cover_url，缺失时再回退后端 /cover 生成
+  const [stage, setStage] = useState<"direct" | "api" | "icon">(
+    file.cover_url ? "direct" : "api",
+  );
 
   useEffect(() => {
-    setFailed(false);
-  }, [file.id]);
+    setStage(file.cover_url ? "direct" : "api");
+  }, [file.id, file.cover_url]);
 
-  if (failed) {
+  if (stage === "icon") {
     return (
       <div className={`flex items-center justify-center bg-default-50/70 dark:bg-default-100/10 ${className || ""}`}>
         <FileIcon
@@ -105,16 +109,20 @@ function FileCoverThumb({
     );
   }
 
+  const src = stage === "direct" && file.cover_url ? file.cover_url : getFileCoverUrl(file.id);
+
   return (
     <img
       alt={getDisplayFileName(file.name, file.file_type)}
       className={`bg-white object-cover object-top dark:brightness-[0.94] ${className || ""}`}
       loading="lazy"
-      src={getFileCoverUrl(file.id)}
-      onError={() => setFailed(true)}
+      src={src}
+      onError={() => setStage((prev) => (prev === "direct" ? "api" : "icon"))}
     />
   );
 }
+
+const PAGE_SIZE = 10;
 
 export default function IndexPage() {
   const navigate = useNavigate();
@@ -123,7 +131,11 @@ export default function IndexPage() {
   const [files, setFiles] = useState<FileItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [activeSearch, setActiveSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [announcementOpen, setAnnouncementOpen] = useState(false);
   const [signedToday, setSignedToday] = useState<boolean | null>(null);
@@ -139,7 +151,9 @@ export default function IndexPage() {
   }, []);
 
   useEffect(() => {
-    fetchFiles();
+    setActiveSearch("");
+    setSearchQuery("");
+    fetchFiles(true, "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCategory]);
 
@@ -191,53 +205,96 @@ export default function IndexPage() {
     }
   };
 
-  const fetchFiles = async () => {
-    setLoading(true);
-    try {
-      if (selectedCategory === RECOMMENDATION_CATEGORY_ID) {
-        const { data } = await api.get("/recommendations/files", {
-          params: { top_k: 50 },
-        });
+  const fetchFiles = useCallback(
+    async (reset = true, searchOverride?: string) => {
+      const keyword =
+        searchOverride !== undefined ? searchOverride.trim() : activeSearch.trim();
 
-        setFiles(Array.isArray(data) ? data : []);
-
-        return;
+      if (reset) {
+        setLoading(true);
+      } else {
+        setLoadingMore(true);
       }
 
-      const params: Record<string, unknown> = { limit: 50 };
-      if (selectedCategory) params.category_id = selectedCategory;
-      const { data } = await api.get("/files/", { params });
-      setFiles(data);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  };
+      try {
+        if (selectedCategory === RECOMMENDATION_CATEGORY_ID) {
+          const { data } = await api.get("/recommendations/files", {
+            params: {
+              ...(keyword ? { query: keyword } : {}),
+              top_k: 20,
+            },
+          });
+
+          setFiles(Array.isArray(data) ? data : []);
+          setHasMore(false);
+
+          return;
+        }
+
+        const skip = reset ? 0 : files.length;
+        const params: Record<string, unknown> = {
+          skip,
+          limit: PAGE_SIZE,
+        };
+
+        if (selectedCategory && !keyword) {
+          params.category_id = selectedCategory;
+        }
+        if (keyword) {
+          params.search = keyword;
+        }
+
+        const { data } = await api.get("/files/", { params });
+        const batch: FileItem[] = Array.isArray(data) ? data : [];
+
+        if (reset) {
+          setFiles(batch);
+        } else {
+          setFiles((prev) => {
+            const seen = new Set(prev.map((item) => item.id));
+            const next = batch.filter((item) => !seen.has(item.id));
+
+            return [...prev, ...next];
+          });
+        }
+        setHasMore(batch.length === PAGE_SIZE);
+      } catch (e) {
+        console.error(e);
+      } finally {
+        if (reset) {
+          setLoading(false);
+        } else {
+          setLoadingMore(false);
+        }
+      }
+    },
+    [selectedCategory, activeSearch, files.length],
+  );
+
+  useEffect(() => {
+    const el = loadMoreRef.current;
+
+    if (!el || !hasMore || loading || loadingMore) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          fetchFiles(false);
+        }
+      },
+      { rootMargin: "240px" },
+    );
+
+    observer.observe(el);
+
+    return () => observer.disconnect();
+  }, [hasMore, loading, loadingMore, fetchFiles]);
 
   const handleSearch = async () => {
-    if (!searchQuery.trim()) {
-      fetchFiles();
+    const keyword = searchQuery.trim();
 
-      return;
-    }
-    setLoading(true);
-    try {
-      const { data } =
-        selectedCategory === RECOMMENDATION_CATEGORY_ID
-          ? await api.get("/recommendations/files", {
-              params: { query: searchQuery, top_k: 50 },
-            })
-          : await api.get("/files/", {
-              params: { search: searchQuery, limit: 50 },
-            });
-
-      setFiles(data);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
+    setActiveSearch(keyword);
+    await fetchFiles(true, keyword);
   };
 
   const fetchSearchSuggestions = async (keyword: string) => {
@@ -503,8 +560,9 @@ export default function IndexPage() {
                   type="button"
                   onClick={() => {
                     setSearchQuery("");
+                    setActiveSearch("");
                     clearSearchSuggestions();
-                    fetchFiles();
+                    fetchFiles(true, "");
                   }}
                 >
                   <X className="h-3.5 w-3.5" strokeWidth={2} />
@@ -670,7 +728,7 @@ export default function IndexPage() {
                         initial={{ opacity: 0, y: 12 }}
                         transition={{
                           duration: 0.3,
-                          delay: Math.min(idx * 0.03, 0.3),
+                          delay: Math.min((idx % PAGE_SIZE) * 0.03, 0.25),
                         }}
                       >
                         <FileCard
@@ -682,6 +740,22 @@ export default function IndexPage() {
                     ))}
                   </motion.div>
                 </AnimatePresence>
+              )}
+
+              {/* 下滑自动加载触发器与状态提示 */}
+              {!loading && files.length > 0 && (
+                <div ref={loadMoreRef} className="mt-6 flex items-center justify-center py-4">
+                  {loadingMore ? (
+                    <div className="inline-flex items-center gap-2 text-xs text-default-500">
+                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-default-300 border-t-primary" />
+                      <span>正在加载更多资料...</span>
+                    </div>
+                  ) : hasMore ? (
+                    <span className="text-xs text-default-400">继续下滑加载更多</span>
+                  ) : (
+                    <span className="text-xs text-default-400">已展示全部 {files.length} 份资料</span>
+                  )}
+                </div>
               )}
             </div>
           </div>

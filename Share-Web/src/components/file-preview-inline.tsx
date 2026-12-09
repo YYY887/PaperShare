@@ -9,6 +9,7 @@ interface FilePreviewInlineProps {
   fileName: string;
   fileType: string;
   fileUrl?: string;
+  coverUrl?: string;
   className?: string;
 }
 
@@ -17,6 +18,7 @@ export function FilePreviewInline({
   fileName,
   fileType,
   fileUrl,
+  coverUrl: directCoverUrl,
   className,
 }: FilePreviewInlineProps) {
   const ext = getFileExt(fileType, fileName);
@@ -28,14 +30,22 @@ export function FilePreviewInline({
   const [loading, setLoading] = useState(supportsServerPreview && Boolean(fileId));
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [reloadKey, setReloadKey] = useState(0);
+  const [useFallbackApi, setUseFallbackApi] = useState(!directCoverUrl);
 
   const apiBase = (api.defaults.baseURL || "/api").replace(/\/$/, "");
-  const coverUrl =
+  const fallbackApiUrl =
     supportsServerPreview && fileId
       ? `${apiBase}/files/${fileId}/cover${reloadKey > 0 ? `?t=${reloadKey}` : ""}`
       : "";
+  const coverUrl =
+    supportsServerPreview && fileId
+      ? !useFallbackApi && directCoverUrl && reloadKey === 0
+        ? directCoverUrl
+        : fallbackApiUrl
+      : "";
 
   useEffect(() => {
+    setUseFallbackApi(!directCoverUrl);
     if (!supportsServerPreview || !fileId) {
       setLoading(false);
       setErrorMsg("");
@@ -43,7 +53,7 @@ export function FilePreviewInline({
     }
     setLoading(true);
     setErrorMsg("");
-  }, [fileId, supportsServerPreview, reloadKey]);
+  }, [fileId, supportsServerPreview, reloadKey, directCoverUrl]);
 
   const renderBody = () => {
     if (supportsServerPreview && errorMsg) {
@@ -81,6 +91,10 @@ export function FilePreviewInline({
             }`}
             src={coverUrl}
             onError={() => {
+              if (!useFallbackApi && directCoverUrl) {
+                setUseFallbackApi(true);
+                return;
+              }
               setLoading(false);
               setErrorMsg("无法加载首页预览图，请点击重试");
             }}
