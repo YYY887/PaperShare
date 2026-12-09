@@ -1,15 +1,24 @@
 ---
 name: papershare
-description: Search, inspect, and summarize verified university study materials from a PaperShare instance via MCP or REST API. Use when the user asks to find course notes, past exam papers, lab reports, subject categories, or study resources hosted on PaperShare (e.g. share.qianqiu.dev).
+description: Search, inspect, and summarize verified university study materials from a PaperShare instance via MCP. All operations MUST be preceded by the user's 24-hour one-time browser authorization.
 ---
 
 # PaperShare Agent Skill
 
 Use this skill to help students discover and organize university study materials hosted on **PaperShare** (`https://share.qianqiu.dev` or a self-hosted instance).
 
-## 1. Preferred Connection: Streamable HTTP MCP
+## 1. Mandatory First Step: 24-Hour One-Time Authorization
 
-PaperShare exposes a read-only Streamable HTTP MCP endpoint at `/mcp`:
+**ALL operations on PaperShare require valid 24-hour user authorization first.** Do NOT attempt to search, list categories, inspect files, or query profiles before obtaining a valid `mcp_token`.
+
+1. If you do not yet hold a valid `mcp_token` in the current 24-hour session:
+   - Call `request_user_auth()` to generate a one-time `code` and `auth_url` (e.g., `https://share.qianqiu.dev/mcp-auth?code=PS-XXXXXX`).
+   - Send `auth_url` to the user and ask them to open it in their browser, sign in if needed, and click **确认授权 (24h)**.
+2. Once the user confirms, call `check_auth_status(code)` to claim the 24-hour `mcp_token`.
+3. Pass that `mcp_token` to every subsequent MCP tool call (`list_categories`, `search_materials`, `get_material_detail`, `get_platform_stats`, `get_my_profile`).
+4. If any tool returns an expired/unauthorized error after 24 hours, repeat steps 1–2.
+
+## 2. MCP Server Connection
 
 ```json
 {
@@ -22,42 +31,21 @@ PaperShare exposes a read-only Streamable HTTP MCP endpoint at `/mcp`:
 }
 ```
 
-> Replace `https://share.qianqiu.dev/mcp` with your self-hosted domain (or `http://localhost:8020/mcp` for local development).
-
 ### Available MCP Tools
 
-| Tool | Arguments | Purpose |
-| :--- | :--- | :--- |
-| `list_categories` | none | List all active subject categories and approved file counts |
-| `search_materials` | `keyword?`, `category_id?`, `limit?` (1–20) | Search approved materials by course name, exam keyword, or category |
-| `get_material_detail` | `file_id` (required) | Get full metadata, description, file size, cover preview URL, and detail page link |
-| `get_platform_stats` | none | Get total approved materials, cumulative downloads, and top materials |
-| `request_user_auth` | none | Generate a one-time 24h authorization URL (`/mcp-auth?code=...`) for user-specific queries |
-| `check_auth_status` | `code` (required) | Claim the one-time 24h `mcp_token` once the user clicks "Approve" in the browser |
-| `get_my_profile` | `mcp_token` (required) | Read the user's points, remaining daily upload quota, and recent uploads |
-
-### One-Time 24-Hour Authorization Flow
-
-When the user asks for personal information (e.g., *"查一下我今天还能传几份资料"* or *"看看我的积分和上传记录"*):
-1. Call `request_user_auth` to receive `code` and `auth_url`.
-2. Send `auth_url` to the user and ask them to open it in their browser and click **确认授权 (24h)**.
-3. Once confirmed, call `check_auth_status(code)` to claim the 24-hour `mcp_token`, then pass it to `get_my_profile(mcp_token)`.
-
-## 2. REST API Fallback (When MCP Is Unavailable)
-
-If the host does not support HTTP MCP servers, query the public read-only REST endpoints directly:
-
-- List categories: `GET {BASE_URL}/api/categories/`
-- Search approved files: `GET {BASE_URL}/api/files/?keyword={kw}&category_id={id}&limit=10`
-- Get file detail: `GET {BASE_URL}/api/files/{file_id}`
-- First-page preview image: `GET {BASE_URL}/api/files/{file_id}/cover`
+| Tool | Auth Required | Purpose |
+| :--- | :---: | :--- |
+| `request_user_auth` | No | Generate one-time 24h authorization URL (`/mcp-auth?code=...`) |
+| `check_auth_status` | No | Claim the 24h `mcp_token` once the user approves in browser |
+| `list_categories` | Yes | List active subject categories and approved file counts |
+| `search_materials` | Yes | Search approved materials by keyword or category |
+| `get_material_detail` | Yes | Get full metadata, file size, cover preview URL, and detail link |
+| `get_platform_stats` | Yes | Get total approved materials, cumulative downloads, and top files |
+| `get_my_profile` | Yes | Query the user's points, remaining daily upload quota, and uploads |
 
 ## 3. Recommended Workflow
 
-1. Call `list_categories` first if the user asks broadly (e.g., *"有哪些计算机资料？"*), then pass the matching `category_id` into `search_materials`.
-2. Present results clearly with:
-   - **Title** & **Category**
-   - **Description / Summary**
-   - **File Size** & **Downloads / Likes**
-   - Direct clickable **Detail Link** (`detail_url`, e.g., `https://share.qianqiu.dev/file/83`) so the user can preview the first page and download directly.
-3. Never invent file IDs, download links, or summaries not returned by the PaperShare server.
+1. Always ensure 24-hour authorization is completed first (`request_user_auth` → user approves → `check_auth_status`).
+2. Call `list_categories` first if the user asks broadly, then pass `category_id` and `keyword` into `search_materials`.
+3. Present results clearly with title, category, description, file size, download/like counts, and clickable `detail_url` (`https://share.qianqiu.dev/file/{id}`).
+4. Never invent file IDs, links, or summaries not returned by PaperShare.

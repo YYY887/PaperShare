@@ -47,18 +47,20 @@ const MCP_SNIPPET = `{
 
 const SKILL_SNIPPET = `---
 name: papershare
-description: 通过 PaperShare MCP 或公开接口检索校园学习资料、历年真题与复习笔记。
+description: 通过 PaperShare MCP 检索校园学习资料与个人额度（所有操作须先完成 24 小时授权）。
 ---
 
-当用户需要查找课程资料、试卷或复习笔记时，请优先连接 PaperShare MCP 服务：
-- MCP 地址：https://share.qianqiu.dev/mcp（Streamable HTTP）
-- 可用工具：list_categories、search_materials、get_material_detail、get_platform_stats
-- 兜底接口：GET https://share.qianqiu.dev/api/files/?keyword=关键词&limit=10
+连接地址：https://share.qianqiu.dev/mcp（Streamable HTTP）
 
-输出要求：
-1. 若用户未指定分类，先调用 list_categories 再按分类检索；
-2. 清晰列出资料标题、所属分类、简介、大小、下载/点赞数；
-3. 附上详情页直达链接（https://share.qianqiu.dev/file/{id}），方便用户预览首页后下载。`;
+【强制前置步骤：所有操作前必须先授权】
+1. 若当前会话尚未获得有效的 24 小时授权凭证：
+   - 先调用 request_user_auth 获取专用授权链接（/mcp-auth?code=...）；
+   - 将链接发给用户在浏览器打开并点击「确认授权 (24h)」；
+   - 用户确认后调用 check_auth_status(code) 领取 24 小时凭证（mcp_token）。
+2. 凭 mcp_token 调用以下工具：
+   - list_categories / search_materials / get_material_detail / get_platform_stats / get_my_profile
+
+输出要求：清晰列出资料标题、分类、简介、大小、下载/点赞数，并附上详情页链接（https://share.qianqiu.dev/file/{id}）。`;
 
 const MCP_TOOLS = [
   "list_categories",

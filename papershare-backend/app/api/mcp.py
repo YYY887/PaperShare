@@ -50,11 +50,37 @@ def _cleanup_expired_auth_sessions() -> None:
 
 MCP_TOOLS: List[Dict[str, Any]] = [
     {
-        "name": "search_materials",
-        "description": "按关键词和学科分类检索 PaperShare 中已审核通过的校园学习资料，返回资料名称、简介、分类、下载/点赞数及详情页链接。",
+        "name": "request_user_auth",
+        "description": "【前置必选】生成一次性 24 小时授权链接（/mcp-auth?code=...）。所有 PaperShare 查询或个人操作均须在用户完成授权后进行。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+        },
+    },
+    {
+        "name": "check_auth_status",
+        "description": "【前置必选】检查一次性授权码是否已由用户在浏览器确认；若已确认，将一次性返回有效期 24 小时的 mcp_token。",
         "inputSchema": {
             "type": "object",
             "properties": {
+                "code": {
+                    "type": "string",
+                    "description": "request_user_auth 返回的授权码（如 PS-XXXXXX）",
+                }
+            },
+            "required": ["code"],
+        },
+    },
+    {
+        "name": "search_materials",
+        "description": "按关键词和学科分类检索 PaperShare 中已审核通过的校园学习资料（需先完成 24 小时授权）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mcp_token": {
+                    "type": "string",
+                    "description": "通过 check_auth_status 获得的 24 小时授权凭证",
+                },
                 "keyword": {
                     "type": "string",
                     "description": "搜索关键词（课程名、试卷、知识点等），留空则返回最新资料",
@@ -69,69 +95,64 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                     "default": 10,
                 },
             },
+            "required": ["mcp_token"],
         },
     },
     {
         "name": "get_material_detail",
-        "description": "根据资料 ID 获取单份已审核资料的完整元数据、所属分类、文件大小、预览图链接与详情页地址。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "file_id": {
-                    "type": "integer",
-                    "description": "资料 ID",
-                }
-            },
-            "required": ["file_id"],
-        },
-    },
-    {
-        "name": "list_categories",
-        "description": "获取 PaperShare 所有启用的学科分类及其已审核资料数量。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {},
-        },
-    },
-    {
-        "name": "get_platform_stats",
-        "description": "获取 PaperShare 平台公开资料总量、累计下载量与热门/最新资料概览。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {},
-        },
-    },
-    {
-        "name": "request_user_auth",
-        "description": "生成一次性 24 小时授权链接。当需要读取用户个人积分、今日上传额度或个人上传记录时，调用此工具并将 auth_url 发给用户在浏览器确认授权。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {},
-        },
-    },
-    {
-        "name": "check_auth_status",
-        "description": "检查一次性授权码是否已由用户在浏览器确认；若已确认，将一次性返回有效期 24 小时的 mcp_token。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "type": "string",
-                    "description": "request_user_auth 返回的授权码（如 PS-XXXXXX）",
-                }
-            },
-            "required": ["code"],
-        },
-    },
-    {
-        "name": "get_my_profile",
-        "description": "凭 24 小时一次性授权 Token 查询用户当前积分、今日剩余上传额度及最近上传记录。",
+        "description": "根据资料 ID 获取单份已审核资料的完整元数据、所属分类、文件大小、预览图链接与详情页地址（需先完成 24 小时授权）。",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "mcp_token": {
                     "type": "string",
-                    "description": "通过 check_auth_status 或授权页面获得的 24 小时授权 Token",
+                    "description": "通过 check_auth_status 获得的 24 小时授权凭证",
+                },
+                "file_id": {
+                    "type": "integer",
+                    "description": "资料 ID",
+                },
+            },
+            "required": ["mcp_token", "file_id"],
+        },
+    },
+    {
+        "name": "list_categories",
+        "description": "获取 PaperShare 所有启用的学科分类及其已审核资料数量（需先完成 24 小时授权）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mcp_token": {
+                    "type": "string",
+                    "description": "通过 check_auth_status 获得的 24 小时授权凭证",
+                },
+            },
+            "required": ["mcp_token"],
+        },
+    },
+    {
+        "name": "get_platform_stats",
+        "description": "获取 PaperShare 平台公开资料总量、累计下载量与热门/最新资料概览（需先完成 24 小时授权）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mcp_token": {
+                    "type": "string",
+                    "description": "通过 check_auth_status 获得的 24 小时授权凭证",
+                },
+            },
+            "required": ["mcp_token"],
+        },
+    },
+    {
+        "name": "get_my_profile",
+        "description": "凭 24 小时一次性授权凭证查询用户当前积分、今日剩余上传额度及最近上传记录。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mcp_token": {
+                    "type": "string",
+                    "description": "通过 check_auth_status 获得的 24 小时授权凭证",
                 }
             },
             "required": ["mcp_token"],
@@ -181,10 +202,34 @@ def _serialize_material(
     }
 
 
+def _verify_mcp_grant(args: Dict[str, Any]) -> int:
+    """所有业务工具执行前均需校验 24 小时一次性授权凭证"""
+    grant_token = str(args.get("mcp_token") or "").strip()
+    if not grant_token:
+        raise ValueError("未授权：请先调用 request_user_auth 生成授权链接，待用户在浏览器确认后通过 check_auth_status 获取 24 小时凭证")
+
+    grant = _ACTIVE_GRANTS.get(grant_token)
+    if grant and grant.get("expires_at") and grant["expires_at"] >= datetime.now(timezone.utc):
+        return int(grant["user_id"])
+
+    payload = decode_token(grant_token)
+    if payload and payload.get("scope") == "mcp":
+        try:
+            return int(payload.get("sub"))
+        except (TypeError, ValueError):
+            pass
+
+    raise ValueError("授权凭证无效或已超过 24 小时有效期，请重新调用 request_user_auth 发起授权")
+
+
 async def _exec_tool(
     name: str, args: Dict[str, Any], db: AsyncSession, base_url: str
 ) -> Dict[str, Any]:
     _cleanup_expired_auth_sessions()
+
+    authed_user_id: Optional[int] = None
+    if name not in ("request_user_auth", "check_auth_status"):
+        authed_user_id = _verify_mcp_grant(args)
 
     if name == "list_categories":
         stmt = (
@@ -320,26 +365,7 @@ async def _exec_tool(
         }
 
     if name == "get_my_profile":
-        grant_token = str(args.get("mcp_token") or "").strip()
-        if not grant_token:
-            raise ValueError("缺少授权凭证，请先通过 request_user_auth 获取授权")
-
-        user_id: Optional[int] = None
-        grant = _ACTIVE_GRANTS.get(grant_token)
-        if grant and grant.get("expires_at") and grant["expires_at"] >= datetime.now(timezone.utc):
-            user_id = int(grant["user_id"])
-        else:
-            payload = decode_token(grant_token)
-            if payload and payload.get("scope") == "mcp":
-                try:
-                    user_id = int(payload.get("sub"))
-                except (TypeError, ValueError):
-                    user_id = None
-
-        if not user_id:
-            raise ValueError("无效或已过期的 24 小时授权，请重新调用 request_user_auth")
-
-        user = await db.scalar(select(User).where(User.id == user_id))
+        user = await db.scalar(select(User).where(User.id == authed_user_id))
         if not user or not user.is_active:
             raise ValueError("用户不存在或已停用")
 
