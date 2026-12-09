@@ -196,6 +196,7 @@ export default function UploadPage() {
       if (form.category_id) fd.append("category_id", form.category_id);
       fd.append("ai_summary", "1");
       await api.post("/files/upload", fd, {
+        timeout: 120000,
         onUploadProgress: (evt) => {
           if (evt.total && evt.total > 0) {
             setUploadProgress(Math.min(99, Math.round((evt.loaded * 100) / evt.total)));
