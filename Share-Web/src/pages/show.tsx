@@ -812,16 +812,31 @@ export default function ShowPage() {
               </div>
 
               <AnimatePresence mode="wait">
-                <motion.pre
+                <motion.div
                   key={mcpTab}
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
                   transition={{ duration: 0.2, ease: EASE_OUT }}
-                  className="mt-5 overflow-x-auto rounded-2xl bg-black/40 p-4 font-mono text-xs leading-relaxed text-sky-200 sm:text-[13px]"
+                  className="relative mt-5 overflow-hidden rounded-2xl bg-black/40"
                 >
-                  <code>{mcpTab === "mcp" ? MCP_SNIPPET : SKILL_SNIPPET}</code>
-                </motion.pre>
+                  <pre
+                    className={`p-4 font-mono text-xs leading-relaxed text-sky-200 sm:text-[13px] ${
+                      mcpTab === "skill"
+                        ? "max-h-44 overflow-hidden whitespace-pre-wrap break-words"
+                        : "overflow-x-auto"
+                    }`}
+                  >
+                    <code>{mcpTab === "mcp" ? MCP_SNIPPET : SKILL_SNIPPET}</code>
+                  </pre>
+                  {mcpTab === "skill" && (
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-center bg-gradient-to-t from-zinc-950 via-zinc-950/85 to-transparent pt-10 pb-3">
+                      <span className="text-[11px] text-zinc-400">
+                        已折叠完整 Skill 规范 · 点击右上角即可一键复制全文
+                      </span>
+                    </div>
+                  )}
+                </motion.div>
               </AnimatePresence>
             </div>
           </motion.div>
