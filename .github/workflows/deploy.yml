@@ -143,20 +143,20 @@ jobs:
           port: ${{ secrets.DEPLOY_PORT || 22 }}
           script: |
             set -e
+            export PATH="$HOME/.local/bin:$PATH"
             DEPLOY_DIR="${{ vars.DEPLOY_PATH || '/opt/papershare' }}"
+            mkdir -p "$DEPLOY_DIR"
             cd "$DEPLOY_DIR"
             tar -xzf "papershare-${{ needs.prepare.outputs.version }}.tar.gz"
             cd papershare-backend
             if command -v uv >/dev/null 2>&1; then
               uv sync --frozen || uv sync
+              uv run main.py --restart
             elif [ -x ".venv/bin/pip" ]; then
               .venv/bin/pip install -r requirements.txt -q
+              .venv/bin/python main.py --restart
             fi
-            if [ -f "manage.sh" ]; then
-              chmod +x manage.sh
-              ./manage.sh restart
-            fi
-            sleep 3
+            sleep 4
             curl -fsS http://127.0.0.1:8020/health
 
       - name: 记录部署版本状态
