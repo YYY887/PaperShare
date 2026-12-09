@@ -11,6 +11,8 @@
 [![MySQL](https://img.shields.io/badge/MySQL-aiomysql-4479A1?logo=mysql&logoColor=white)](https://www.mysql.com/)
 [![CI/CD](https://img.shields.io/github/actions/workflow/status/YYY887/PaperShare/deploy.yml?label=CI%2FCD&logo=githubactions)](https://github.com/YYY887/PaperShare/actions)
 
+**在线体验**：[https://share.qianqiu.dev](https://share.qianqiu.dev)
+
 </div>
 
 ---
