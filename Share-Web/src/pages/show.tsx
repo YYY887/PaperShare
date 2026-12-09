@@ -45,11 +45,20 @@ const MCP_SNIPPET = `{
   }
 }`;
 
-const SKILL_SNIPPET = `# 1. 复制仓库中的 Skill 到 Agent 目录
-cp -r skills/papershare ~/.agents/skills/papershare
+const SKILL_SNIPPET = `---
+name: papershare
+description: 通过 PaperShare MCP 或公开接口检索校园学习资料、历年真题与复习笔记。
+---
 
-# 2. 在对话中直接向 AI 提问
-"去 PaperShare 搜索马原历年真题，整理出高频考点与详情链接"`;
+当用户需要查找课程资料、试卷或复习笔记时，请优先连接 PaperShare MCP 服务：
+- MCP 地址：https://share.qianqiu.dev/mcp（Streamable HTTP）
+- 可用工具：list_categories、search_materials、get_material_detail、get_platform_stats
+- 兜底接口：GET https://share.qianqiu.dev/api/files/?keyword=关键词&limit=10
+
+输出要求：
+1. 若用户未指定分类，先调用 list_categories 再按分类检索；
+2. 清晰列出资料标题、所属分类、简介、大小、下载/点赞数；
+3. 附上详情页直达链接（https://share.qianqiu.dev/file/{id}），方便用户预览首页后下载。`;
 
 const MCP_TOOLS = [
   "list_categories",
@@ -790,7 +799,7 @@ export default function ShowPage() {
                   ) : (
                     <>
                       <Copy className="h-3.5 w-3.5" />
-                      <span>复制配置</span>
+                      <span>{mcpTab === "mcp" ? "复制配置" : "复制提示词"}</span>
                     </>
                   )}
                 </motion.button>
