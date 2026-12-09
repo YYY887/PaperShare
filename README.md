@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="Share-Web/public/logo.png" width="112" alt="PaperShare Logo" />
+
 # PaperShare · 破万卷
 
 **面向高校场景的资料共享与智能审核全栈平台**
