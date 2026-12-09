@@ -143,9 +143,43 @@ if handle_cli():
 
 # ========== FastAPI 应用 ==========
 
+async def ensure_init_admin():
+    """若 .env 配置了 INIT_ADMIN_USERNAME/PASSWORD 且账号尚不存在，则自动初始化管理员。"""
+    from sqlalchemy import select
+    from app.core.config import settings
+    from app.core.database import async_session_maker
+    from app.core.security import get_password_hash
+    from app.models.user import User
+
+    username = (settings.INIT_ADMIN_USERNAME or "").strip()
+    password = (settings.INIT_ADMIN_PASSWORD or "").strip()
+    email = (settings.INIT_ADMIN_EMAIL or "").strip() or f"{username}@example.com"
+    if not username or not password:
+        return
+
+    async with async_session_maker() as db:
+        existing = await db.execute(
+            select(User).where((User.username == username) | (User.email == email))
+        )
+        if existing.scalar_one_or_none():
+            return
+
+        admin_user = User(
+            username=username,
+            email=email,
+            hashed_password=get_password_hash(password),
+            is_active=True,
+            is_admin=True,
+        )
+        db.add(admin_user)
+        await db.commit()
+        print(f"✓ 已根据环境变量初始化管理员账号: {username}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
+    await ensure_init_admin()
     yield
 
 app = FastAPI(

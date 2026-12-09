@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_FROM_EMAIL: str = "noreply@qianqiuhe.com"
     SMTP_FROM_NAME: str = "千秋盒"
+
+    # 初始化管理员配置（可选，留空则不自动创建）
+    INIT_ADMIN_USERNAME: str = ""
+    INIT_ADMIN_PASSWORD: str = ""
+    INIT_ADMIN_EMAIL: str = "admin@example.com"
     
     class Config:
         env_file = str(BASE_DIR / ".env")
