@@ -247,3 +247,11 @@ flowchart LR
    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=YYY887/PaperShare&type=Date" />
  </picture>
 </a>
+
+---
+
+<div align="center">
+
+技术援助：[linux.do](https://linux.do)
+
+</div>
