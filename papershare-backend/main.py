@@ -203,6 +203,10 @@ app.add_middleware(
 # API 路由
 app.include_router(api_router, prefix="/api")
 
+# MCP (Model Context Protocol) 路由
+from app.api.mcp import router as mcp_router
+app.include_router(mcp_router, prefix="/mcp", tags=["MCP"])
+
 # 静态文件目录
 STATIC_DIR = Path(__file__).parent / "static"
 WEB_DIR = STATIC_DIR / "web"

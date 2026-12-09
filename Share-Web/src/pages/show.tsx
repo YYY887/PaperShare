@@ -49,9 +49,9 @@ const STACK_GROUPS = [
     desc: "异步高并发接口，自动提取 PDF / Word 首页高清封面图，内置多级防刷限流。",
   },
   {
-    eyebrow: "智能与存储",
-    title: "DeepSeek AI · 七牛云 / 本地",
-    desc: "上传即触发 AI 内容合规审核与摘要提炼，支持七牛云 CDN 与本地磁盘双存储切换。",
+    eyebrow: "智能与开放生态",
+    title: "DeepSeek AI · MCP · Skill",
+    desc: "上传即触发 AI 合规审核与摘要；原生开放 /mcp 端点与 Agent Skill，直连 Claude、Cursor 等 AI 客户端检索资料。",
   },
 ];
 

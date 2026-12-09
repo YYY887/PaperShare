@@ -238,6 +238,42 @@ flowchart LR
 
 ---
 
+## MCP 与 Agent Skill 接入
+
+PaperShare 原生提供 **Streamable HTTP MCP** 服务端点（`/mcp`）与标准 Agent Skill（[skills/papershare/SKILL.md](skills/papershare/SKILL.md)），可直接接入 Claude Desktop、Cursor、Antigravity、OpenCode 等 AI 客户端检索校园学习资料。
+
+### 1. MCP 客户端配置
+
+在支持 HTTP MCP 的客户端配置文件中加入：
+
+```json
+{
+  "mcpServers": {
+    "papershare": {
+      "type": "http",
+      "url": "https://share.qianqiu.dev/mcp"
+    }
+  }
+}
+```
+
+> 自部署实例请将 `https://share.qianqiu.dev/mcp` 替换为你的域名或 `http://localhost:8020/mcp`。
+
+### 2. 已开放工具（只读）
+
+| 工具名 | 说明 |
+| :--- | :--- |
+| `list_categories` | 获取所有启用的学科分类及已审核资料数量 |
+| `search_materials` | 按关键词与分类检索已审核资料、简介、统计与详情链接 |
+| `get_material_detail` | 根据资料 ID 获取完整元数据、封面预览图与详情地址 |
+| `get_platform_stats` | 获取平台已收录资料总数、累计下载次数与热门资料 |
+
+### 3. 安装 Agent Skill
+
+将仓库中的 `skills/papershare/` 目录复制到你的 Agent Skill 目录（如 `~/.agents/skills/papershare/`），即可让 Agent 自动理解如何使用上述 MCP 工具与 REST 兜底接口。
+
+---
+
 ## Star History
 
 <a href="https://www.star-history.com/#YYY887/PaperShare&Date">
