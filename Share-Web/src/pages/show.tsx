@@ -12,6 +12,7 @@ import {
   ArrowRight,
   Check,
   Copy,
+  Cpu,
   Download,
   FileText,
   Maximize2,
@@ -19,6 +20,7 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  Terminal,
   X,
   Zap,
 } from "lucide-react";
@@ -34,7 +36,27 @@ import fileDetailImg from "@/assets/show/file-detail.png";
 import aiReviewVisual from "@/assets/show/ai-review-visual.jpg";
 
 const REPO_URL = siteConfig.links.github;
-const CLONE_CMD = "git clone https://github.com/YYY887/PaperShare.git";
+const MCP_SNIPPET = `{
+  "mcpServers": {
+    "papershare": {
+      "type": "http",
+      "url": "https://share.qianqiu.dev/mcp"
+    }
+  }
+}`;
+
+const SKILL_SNIPPET = `# 1. 复制仓库中的 Skill 到 Agent 目录
+cp -r skills/papershare ~/.agents/skills/papershare
+
+# 2. 在对话中直接向 AI 提问
+"去 PaperShare 搜索马原历年真题，整理出高频考点与详情链接"`;
+
+const MCP_TOOLS = [
+  "list_categories",
+  "search_materials",
+  "get_material_detail",
+  "get_platform_stats",
+];
 const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
 const STACK_GROUPS = [
@@ -75,6 +97,16 @@ const HIGHLIGHTS = [
     icon: ShieldCheck,
     title: "七牛云对象存储 & 本地双模式",
     desc: "一条环境变量即可切换云端 CDN 加速或本地存储，配合封面持久化缓存机制，首屏加载快如闪电。",
+  },
+  {
+    icon: Cpu,
+    title: "原生 MCP 服务接口（/mcp）",
+    desc: "内置 Streamable HTTP MCP 服务端，无需额外部署中间层即可直连 Claude、Cursor、Antigravity 检索资料。",
+  },
+  {
+    icon: Terminal,
+    title: "配套通用 Agent Skill",
+    desc: "仓库内置标准 SKILL.md 规范，安装后可让任意 AI 助手自动查分类、搜真题并输出结构化复习建议。",
   },
 ];
 
@@ -203,6 +235,8 @@ export default function ShowPage() {
   const navigate = useNavigate();
   const [previewTheme, setPreviewTheme] = useState<"light" | "dark">("light");
   const [copied, setCopied] = useState(false);
+  const [mcpTab, setMcpTab] = useState<"mcp" | "skill">("mcp");
+  const [copiedMcp, setCopiedMcp] = useState(false);
   const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(
     null
   );
@@ -241,9 +275,21 @@ export default function ShowPage() {
 
   const handleCopyClone = async () => {
     try {
-      await navigator.clipboard.writeText(CLONE_CMD);
+      await navigator.clipboard.writeText("git clone https://github.com/YYY887/PaperShare.git");
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard fallback ignored silently
+    }
+  };
+
+  const handleCopyMcp = async () => {
+    try {
+      await navigator.clipboard.writeText(
+        mcpTab === "mcp" ? MCP_SNIPPET : SKILL_SNIPPET
+      );
+      setCopiedMcp(true);
+      setTimeout(() => setCopiedMcp(false), 2000);
     } catch {
       // Clipboard fallback ignored silently
     }
@@ -640,6 +686,133 @@ export default function ShowPage() {
         </div>
       </section>
 
+      {/* 4.5 AI Ecosystem: MCP & Agent Skill Showcase */}
+      <section className="relative py-20 sm:py-28">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-transparent via-sky-500/[0.035] to-transparent dark:via-sky-500/[0.04]"
+        />
+        <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 md:grid-cols-12 md:gap-14 md:px-8">
+          <motion.div
+            initial={{ opacity: 0, y: 24 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.18 }}
+            transition={{ duration: 0.6, ease: EASE_OUT }}
+            className="md:col-span-5"
+          >
+            <span className="text-xs font-semibold tracking-widest text-sky-600 uppercase dark:text-sky-400">
+              MCP &amp; Agent Skill Ready
+            </span>
+            <h2 className="mt-3 text-3xl font-bold tracking-tight text-zinc-950 sm:text-4xl dark:text-white">
+              接入你的 AI 工作流，
+              <br />
+              对话即可检索资料
+            </h2>
+            <p className="mt-5 text-base leading-relaxed text-zinc-600 dark:text-zinc-400">
+              PaperShare 原生提供只读{" "}
+              <code className="rounded bg-black/[0.05] px-1.5 py-0.5 font-mono text-xs dark:bg-white/[0.08]">
+                Streamable HTTP MCP
+              </code>{" "}
+              服务端点与通用{" "}
+              <code className="rounded bg-black/[0.05] px-1.5 py-0.5 font-mono text-xs dark:bg-white/[0.08]">
+                SKILL.md
+              </code>
+              。在 Claude Desktop、Cursor、Antigravity 或 OpenCode 中配置后，
+              即可直接让 AI 帮你检索课程试卷、读取资料摘要并生成复习提纲。
+            </p>
+
+            <div className="mt-6 flex flex-wrap gap-2">
+              {MCP_TOOLS.map((tool) => (
+                <span
+                  key={tool}
+                  className="rounded-full bg-black/[0.045] px-3 py-1 font-mono text-xs text-zinc-700 dark:bg-white/[0.07] dark:text-zinc-300"
+                >
+                  {tool}
+                </span>
+              ))}
+            </div>
+          </motion.div>
+
+          <motion.div
+            initial={{ opacity: 0, y: 24, scale: 0.98 }}
+            whileInView={{ opacity: 1, y: 0, scale: 1 }}
+            viewport={{ once: true, amount: 0.18 }}
+            transition={{ duration: 0.6, delay: 0.08, ease: EASE_OUT }}
+            className="md:col-span-7"
+          >
+            <div className="relative overflow-hidden rounded-3xl bg-zinc-950 p-5 text-zinc-100 shadow-[0_24px_70px_-15px_rgba(14,165,233,0.22)] sm:p-6 dark:bg-zinc-900">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="inline-flex items-center gap-1 rounded-full bg-white/[0.07] p-1">
+                  {(
+                    [
+                      { id: "mcp", label: "MCP 配置" },
+                      { id: "skill", label: "Agent Skill" },
+                    ] as const
+                  ).map((tab) => {
+                    const active = mcpTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setMcpTab(tab.id)}
+                        className={`relative rounded-full px-3.5 py-1 text-xs font-medium transition-colors ${
+                          active ? "text-zinc-950" : "text-zinc-400 hover:text-white"
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="mcpTabPill"
+                            transition={{
+                              type: "spring",
+                              stiffness: 380,
+                              damping: 30,
+                            }}
+                            className="absolute inset-0 -z-10 rounded-full bg-white"
+                          />
+                        )}
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.92 }}
+                  onClick={handleCopyMcp}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/20"
+                >
+                  {copiedMcp ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>已复制</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>复制配置</span>
+                    </>
+                  )}
+                </motion.button>
+              </div>
+
+              <AnimatePresence mode="wait">
+                <motion.pre
+                  key={mcpTab}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.2, ease: EASE_OUT }}
+                  className="mt-5 overflow-x-auto rounded-2xl bg-black/40 p-4 font-mono text-xs leading-relaxed text-sky-200 sm:text-[13px]"
+                >
+                  <code>{mcpTab === "mcp" ? MCP_SNIPPET : SKILL_SNIPPET}</code>
+                </motion.pre>
+              </AnimatePresence>
+            </div>
+          </motion.div>
+        </div>
+      </section>
+
       {/* 5. Minimalist Tech Stack Row (No heavy boxes) */}
       <section className="py-16 sm:py-24">
         <div className="mx-auto max-w-6xl px-5 md:px-8">
@@ -706,7 +879,7 @@ export default function ShowPage() {
               {/* Copyable Clone Command */}
               <div className="mx-auto mt-8 flex max-w-xl items-center justify-between gap-3 rounded-2xl bg-white/[0.08] px-4 py-3 text-left backdrop-blur">
                 <code className="truncate font-mono text-xs text-zinc-200 sm:text-sm">
-                  {CLONE_CMD}
+                  git clone https://github.com/YYY887/PaperShare.git
                 </code>
                 <motion.button
                   type="button"
