@@ -1626,7 +1626,18 @@ async def _fetch_latest_github_release() -> dict:
 async def check_system_update(admin: User = Depends(get_admin_user)):
     """检查当前运行版本与 GitHub 最新 Release 是否一致。"""
     current = _read_local_version()
-    release_info = await _fetch_latest_github_release()
+    repo = (getattr(settings, "GITHUB_REPO", "") or "YYY887/PaperShare").strip()
+    try:
+        release_info = await _fetch_latest_github_release()
+    except Exception as e:
+        return {
+            "repo": repo,
+            "current": current,
+            "latest": None,
+            "has_update": False,
+            "can_deploy": False,
+            "message": f"暂时无法连接 GitHub Release：{getattr(e, 'detail', str(e))}",
+        }
     latest = release_info["latest"]
 
     if not latest or not latest.get("version"):
@@ -1940,7 +1951,18 @@ async def _fetch_latest_github_release() -> dict:
 async def check_system_update(admin: User = Depends(get_admin_user)):
     """检查当前运行版本与 GitHub 最新 Release 是否一致。"""
     current = _read_local_version()
-    release_info = await _fetch_latest_github_release()
+    repo = (getattr(settings, "GITHUB_REPO", "") or "YYY887/PaperShare").strip()
+    try:
+        release_info = await _fetch_latest_github_release()
+    except Exception as e:
+        return {
+            "repo": repo,
+            "current": current,
+            "latest": None,
+            "has_update": False,
+            "can_deploy": False,
+            "message": f"暂时无法连接 GitHub Release：{getattr(e, 'detail', str(e))}",
+        }
     latest = release_info["latest"]
 
     if not latest or not latest.get("version"):

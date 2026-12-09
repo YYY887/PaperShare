@@ -274,7 +274,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Sunny, Moon, FolderOpened, ArrowDown, User, Download, ChatDotRound, Delete, Promotion, VideoPlay, Collection, UserFilled, Tools, Bell, Refresh } from '@element-plus/icons-vue'
 import { useDark } from '@vueuse/core'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import api from '../api'
+import api, { adminApi } from '../api'
 
 const route = useRoute()
 const router = useRouter()
@@ -290,7 +290,7 @@ const updateDialogVisible = ref(false)
 const fetchSystemUpdate = async (showTip = false) => {
   checkingUpdate.value = true
   try {
-    const res = await api.checkSystemUpdate()
+    const res = await adminApi.checkSystemUpdate()
     updateInfo.value = res.data || res
     if (showTip) {
       ElMessage.success(updateInfo.value?.message || '版本检测完成')
@@ -325,7 +325,7 @@ const handleOneClickDeploy = async () => {
 
   deployingUpdate.value = true
   try {
-    const res = await api.deploySystemUpdate()
+    const res = await adminApi.deploySystemUpdate()
     const msg = res.data?.message || res.message || `已更新至 ${targetVer}，服务正在重启...`
     ElMessage.success(msg)
     updateDialogVisible.value = false
