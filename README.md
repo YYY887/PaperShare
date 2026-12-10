@@ -276,17 +276,13 @@ PaperShare 原生提供 **Streamable HTTP MCP** 服务端点（`/mcp`）与标�
 
 ## Star History
 
-<a href="https://www.star-history.com/#YYY887/PaperShare&Date">
+<a href="https://www.star-history.com/?type=date&repos=YYY887%2FPaperShare">
  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=YYY887/PaperShare&type=Date&theme=dark" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=YYY887/PaperShare&type=Date" />
-   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=YYY887/PaperShare&type=Date" />
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=YYY887/PaperShare&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=YYY887/PaperShare&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=YYY887/PaperShare&type=date&legend=top-left" />
  </picture>
 </a>
-
----
-
-<div align="center">
 
 技术援助：[linux.do](https://linux.do)
 
