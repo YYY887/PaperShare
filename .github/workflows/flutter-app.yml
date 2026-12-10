@@ -152,6 +152,26 @@ jobs:
           echo "org.gradle.workers.max=2" >> android/gradle.properties
           yes | flutter doctor --android-licenses >/dev/null 2>&1 || true
 
+      - name: 配置 Android 固定正式签名证书
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/papershare-release.jks
+            cat > android/key.properties <<EOF
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=papershare-release.jks
+          EOF
+            echo "已启用固定 Release 签名证书"
+          else
+            echo "未配置 ANDROID_KEYSTORE_BASE64，回退 debug 签名"
+          fi
+
       - name: 构建 arm64 与通用版 Release APK
         run: |
           BUILD_NUM="${GITHUB_RUN_NUMBER:-1}"
