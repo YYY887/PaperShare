@@ -336,10 +336,19 @@ class _UploadScreenState extends State<UploadScreen> {
         (_pickedFile?.name.toLowerCase().endsWith('.pdf') ?? false);
 
     return RepaintBoundary(
-      child: SingleChildScrollView(
-        controller: widget.scrollController,
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: EdgeInsets.fromLTRB(16, topPad + 6, 16, bottomPad),
+      child: RefreshIndicator(
+        edgeOffset: topPad,
+        onRefresh: () => Future.wait([
+          _fetchCategories(),
+          _fetchUploadQuota(),
+        ]),
+        child: SingleChildScrollView(
+          controller: widget.scrollController,
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: EdgeInsets.fromLTRB(16, topPad + 6, 16, bottomPad),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
@@ -808,6 +817,7 @@ class _UploadScreenState extends State<UploadScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 }
