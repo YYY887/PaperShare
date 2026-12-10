@@ -1,0 +1,740 @@
+import 'dart:async';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import '../core/api_client.dart';
+import '../core/constants.dart';
+import '../models/file_item.dart';
+import '../state/app_state.dart';
+import '../widgets/file_card.dart';
+import '../widgets/glass_backdrop.dart';
+import 'file_detail_screen.dart';
+
+class ForumHomeScreen extends StatefulWidget {
+  final ScrollController scrollController;
+
+  const ForumHomeScreen({super.key, required this.scrollController});
+
+  @override
+  State<ForumHomeScreen> createState() => _ForumHomeScreenState();
+}
+
+class _ForumHomeScreenState extends State<ForumHomeScreen> {
+  static const int _recommendId = -1;
+  static const int _allId = 0;
+
+  final TextEditingController _searchController = TextEditingController();
+  Timer? _debounce;
+
+  List<CategoryItem> _categories = [];
+  List<AnnouncementItem> _announcements = [];
+  List<FileItem> _files = [];
+
+  int _selectedCategoryId = _recommendId;
+  int _sortMode = 0; // 0: 默认, 1: 最多下载, 2: 最多点赞
+  String _searchQuery = '';
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasMore = true;
+  String? _error;
+
+  bool _initializedFromCache = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initializedFromCache) {
+      _initializedFromCache = true;
+      final appState = AppStateScope.of(context);
+      _categories = List.of(appState.cachedCategories);
+      _announcements = List.of(appState.cachedAnnouncements);
+      final cachedFiles = appState.getCachedFiles(_selectedCategoryId);
+      if (cachedFiles != null && cachedFiles.isNotEmpty) {
+        _files = List.of(cachedFiles);
+        _loading = false;
+      }
+      _initialLoad(silent: _files.isNotEmpty);
+    }
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _searchController.dispose();
+    widget.scrollController.removeListener(_onScroll);
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_selectedCategoryId == _recommendId || _loadingMore || !_hasMore) {
+      return;
+    }
+    final pos = widget.scrollController.position;
+    if (pos.pixels >= pos.maxScrollExtent - 260) {
+      _loadMore();
+    }
+  }
+
+  Future<void> _initialLoad({bool silent = false}) async {
+    await Future.wait([
+      _fetchCategories(),
+      _fetchAnnouncements(),
+      _fetchFiles(refresh: true, silent: silent),
+    ]);
+  }
+
+  Future<void> _fetchCategories() async {
+    try {
+      final resp = await ApiClient.instance.dio.get('/categories/');
+      if (resp.data is List && mounted) {
+        final raw = resp.data as List;
+        final parsed = raw
+            .whereType<Map<String, dynamic>>()
+            .map(CategoryItem.fromJson)
+            .toList();
+        AppStateScope.of(context).saveCategoriesCache(raw, parsed);
+        setState(() => _categories = parsed);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _fetchAnnouncements() async {
+    try {
+      final resp = await ApiClient.instance.dio.get('/admin/announcements/public');
+      if (resp.data is List && mounted) {
+        final raw = resp.data as List;
+        final parsed = raw
+            .whereType<Map<String, dynamic>>()
+            .map(AnnouncementItem.fromJson)
+            .toList();
+        AppStateScope.of(context).saveAnnouncementsCache(raw, parsed);
+        setState(() => _announcements = parsed);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _fetchFiles({bool refresh = false, bool silent = false}) async {
+    if (refresh && !silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+        _hasMore = true;
+      });
+    }
+
+    try {
+      List<dynamic> rawList = [];
+      List<FileItem> items = [];
+      if (_selectedCategoryId == _recommendId && _searchQuery.trim().isEmpty) {
+        final resp = await ApiClient.instance.dio.get(
+          '/recommendations/files',
+          queryParameters: {'top_k': 20},
+        );
+        if (resp.data is List) {
+          rawList = resp.data as List;
+          items = rawList
+              .whereType<Map<String, dynamic>>()
+              .map(FileItem.fromJson)
+              .toList();
+        }
+        _hasMore = false;
+      } else {
+        final query = <String, dynamic>{
+          'skip': refresh ? 0 : _files.length,
+          'limit': _searchQuery.trim().isNotEmpty ? 50 : AppConstants.pageSize,
+          'status': 'approved',
+        };
+        if (_selectedCategoryId > 0) {
+          query['category_id'] = _selectedCategoryId;
+        }
+        final trimmedSearch = _searchQuery.trim();
+        // Send first keyword to backend when single-word, or fetch broader pool for multi-token/fuzzy matching
+        if (trimmedSearch.isNotEmpty && !trimmedSearch.contains(' ') && trimmedSearch.length <= 4) {
+          query['search'] = trimmedSearch;
+        }
+        final resp = await ApiClient.instance.dio.get(
+          '/files/',
+          queryParameters: query,
+        );
+        if (resp.data is List) {
+          rawList = resp.data as List;
+          items = rawList
+              .whereType<Map<String, dynamic>>()
+              .map(FileItem.fromJson)
+              .toList();
+        }
+        if (trimmedSearch.isNotEmpty) {
+          items = _applyFuzzyFilter(items, trimmedSearch);
+          _hasMore = false;
+        } else {
+          _hasMore = items.length >= AppConstants.pageSize;
+        }
+      }
+
+      if (mounted) {
+        if (refresh && _searchQuery.trim().isEmpty) {
+          AppStateScope.of(context).saveFilesCache(
+            _selectedCategoryId,
+            rawList,
+            items,
+          );
+        }
+        setState(() {
+          if (refresh) {
+            _files = items;
+          } else {
+            _files.addAll(items);
+          }
+          _loading = false;
+          _loadingMore = false;
+          _error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          if (_files.isEmpty) {
+            _error = ApiClient.extractErrorMessage(e);
+          }
+          _loading = false;
+          _loadingMore = false;
+        });
+      }
+    }
+  }
+
+  void _selectCategory(int categoryId) {
+    final cached = AppStateScope.of(context).getCachedFiles(categoryId);
+    setState(() {
+      _selectedCategoryId = categoryId;
+      if (cached != null && _searchQuery.trim().isEmpty) {
+        _files = List.of(cached);
+        _loading = false;
+      }
+    });
+    _fetchFiles(
+      refresh: true,
+      silent: cached != null && _searchQuery.trim().isEmpty,
+    );
+  }
+
+  List<FileItem> _applyFuzzyFilter(List<FileItem> source, String query) {
+    final q = query.toLowerCase().trim();
+    if (q.isEmpty) return source;
+    final tokens = q.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+
+    int scoreItem(FileItem f) {
+      final name = f.name.toLowerCase();
+      final desc = (f.description ?? '').toLowerCase();
+      final cat = (f.category ?? '').toLowerCase();
+      final uploader = f.uploaderName.toLowerCase();
+      final combined = '$name $cat $desc $uploader';
+
+      if (name.contains(q)) return 100;
+      if (tokens.length > 1 && tokens.every((t) => combined.contains(t))) {
+        return 80;
+      }
+      if (combined.contains(q)) return 60;
+      if (_isSubsequence(q.replaceAll(' ', ''), name)) return 40;
+      if (_isSubsequence(q.replaceAll(' ', ''), combined)) return 20;
+      return 0;
+    }
+
+    final scored = <({FileItem item, int score})>[];
+    for (final f in source) {
+      final s = scoreItem(f);
+      if (s > 0) scored.add((item: f, score: s));
+    }
+    scored.sort((a, b) => b.score.compareTo(a.score));
+    return scored.map((e) => e.item).toList();
+  }
+
+  bool _isSubsequence(String needle, String haystack) {
+    if (needle.isEmpty) return true;
+    int i = 0;
+    for (int j = 0; j < haystack.length && i < needle.length; j++) {
+      if (haystack[j] == needle[i]) i++;
+    }
+    return i == needle.length;
+  }
+
+  List<FileItem> get _displayFiles {
+    if (_sortMode == 0) return _files;
+    final copy = List<FileItem>.of(_files);
+    if (_sortMode == 1) {
+      copy.sort((a, b) => b.downloadCount.compareTo(a.downloadCount));
+    } else if (_sortMode == 2) {
+      copy.sort((a, b) => b.likeCount.compareTo(a.likeCount));
+    }
+    return copy;
+  }
+
+  Future<void> _loadMore() async {
+    setState(() => _loadingMore = true);
+    await _fetchFiles(refresh: false);
+  }
+
+  void _onSearchChanged(String value) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted) return;
+      setState(() {
+        _searchQuery = value;
+        if (value.trim().isNotEmpty && _selectedCategoryId == _recommendId) {
+          _selectedCategoryId = _allId;
+        }
+      });
+      _fetchFiles(refresh: true);
+    });
+  }
+
+  void _showAnnouncementSheet(AnnouncementItem item, bool isDark) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) => Container(
+        margin: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  CupertinoIcons.speaker_2_fill,
+                  color: AppColors.accent,
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    item.title,
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary(isDark),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              item.content,
+              style: TextStyle(
+                fontSize: 14,
+                height: 1.55,
+                color: AppColors.textSecondary(isDark),
+              ),
+            ),
+            if (item.copyableText.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              GestureDetector(
+                onTap: () {
+                  Clipboard.setData(ClipboardData(text: item.copyableText));
+                  Navigator.pop(ctx);
+                  showAppToast(context, '已复制: ${item.copyableText}');
+                },
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.accent.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item.copyableText,
+                          style: const TextStyle(
+                            color: AppColors.accent,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const Icon(
+                        CupertinoIcons.doc_on_doc,
+                        color: AppColors.accent,
+                        size: 18,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: CupertinoButton.filled(
+                borderRadius: BorderRadius.circular(14),
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('知道了'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final appState = AppStateScope.of(context);
+    final isDark = appState.isDark;
+    final topPad = MediaQuery.paddingOf(context).top + 56;
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 96;
+
+    return RefreshIndicator(
+      onRefresh: () => _fetchFiles(refresh: true),
+      edgeOffset: topPad,
+      child: CustomScrollView(
+        controller: widget.scrollController,
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(16, topPad + 4, 16, 0),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Search Bar using liquid_glass_widgets
+                  GlassSearchBar(
+                    controller: _searchController,
+                    placeholder: '搜索课程资料、试卷、笔记...',
+                    useOwnLayer: true,
+                    settings: AppColors.glassSettings(isDark),
+                    onChanged: _onSearchChanged,
+                    onSubmitted: (v) => _onSearchChanged(v),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Announcement Banner
+                  if (_announcements.isNotEmpty) ...[
+                    GestureDetector(
+                      onTap: () =>
+                          _showAnnouncementSheet(_announcements.first, isDark),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.accent.withValues(
+                            alpha: isDark ? 0.22 : 0.10,
+                          ),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: AppColors.accent.withValues(alpha: 0.25),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              CupertinoIcons.speaker_2_fill,
+                              color: AppColors.accent,
+                              size: 16,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '${_announcements.first.title}：${_announcements.first.content}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: AppColors.textPrimary(isDark),
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              CupertinoIcons.chevron_right,
+                              size: 14,
+                              color: AppColors.textSecondary(isDark),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+
+                  // Category pills using GlassToggle.button
+                  SizedBox(
+                    height: 34,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        _CategoryPill(
+                          label: '推荐',
+                          icon: CupertinoIcons.sparkles,
+                          selected: _selectedCategoryId == _recommendId,
+                          isDark: isDark,
+                          onTap: () => _selectCategory(_recommendId),
+                        ),
+                        const SizedBox(width: 8),
+                        _CategoryPill(
+                          label: '全部',
+                          icon: CupertinoIcons.square_grid_2x2,
+                          selected: _selectedCategoryId == _allId,
+                          isDark: isDark,
+                          onTap: () => _selectCategory(_allId),
+                        ),
+                        ..._categories.map(
+                          (cat) => Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: _CategoryPill(
+                              label: cat.name,
+                              selected: _selectedCategoryId == cat.id,
+                              isDark: isDark,
+                              onTap: () => _selectCategory(cat.id),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  // Compact sort & count bar
+                  Row(
+                    children: [
+                      Text(
+                        '共 ${_displayFiles.length} 份资料',
+                        style: TextStyle(
+                          color: AppColors.textSecondary(isDark),
+                          fontSize: 11.5,
+                        ),
+                      ),
+                      const Spacer(),
+                      _SortChip(
+                        label: '默认',
+                        active: _sortMode == 0,
+                        isDark: isDark,
+                        onTap: () => setState(() => _sortMode = 0),
+                      ),
+                      const SizedBox(width: 6),
+                      _SortChip(
+                        label: '热门下载',
+                        active: _sortMode == 1,
+                        isDark: isDark,
+                        onTap: () => setState(() => _sortMode = 1),
+                      ),
+                      const SizedBox(width: 6),
+                      _SortChip(
+                        label: '最多点赞',
+                        active: _sortMode == 2,
+                        isDark: isDark,
+                        onTap: () => setState(() => _sortMode = 2),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              ),
+            ),
+          ),
+
+          // Body list
+          if (_loading)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: CupertinoActivityIndicator(radius: 14)),
+            )
+          else if (_error != null)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      CupertinoIcons.wifi_exclamationmark,
+                      size: 42,
+                      color: AppColors.textSecondary(isDark),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      _error!,
+                      style: TextStyle(color: AppColors.textSecondary(isDark)),
+                    ),
+                    const SizedBox(height: 12),
+                    CupertinoButton.filled(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 8,
+                      ),
+                      onPressed: () => _fetchFiles(refresh: true),
+                      child: const Text('重试'),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (_files.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      CupertinoIcons.doc_text_search,
+                      size: 46,
+                      color: AppColors.textSecondary(isDark),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      '暂无匹配的资料',
+                      style: TextStyle(
+                        color: AppColors.textSecondary(isDark),
+                        fontSize: 15,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, bottomPad),
+              sliver: SliverLayoutBuilder(
+                builder: (context, constraints) {
+                  final w = constraints.crossAxisExtent;
+                  final cols = w >= 860 ? 3 : (w >= 460 ? 2 : 1);
+                  final extent = cols == 1 ? 260.0 : (cols == 2 ? 276.0 : 286.0);
+                  return SliverGrid(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: cols,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      mainAxisExtent: extent,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) {
+                        final file = _displayFiles[index];
+                        return FileCard(
+                          file: file,
+                          isDark: isDark,
+                          isLiked: appState.likedIds.contains(file.id),
+                          onTap: () async {
+                            await Navigator.of(context).push(
+                              CupertinoPageRoute(
+                                builder: (_) =>
+                                    FileDetailScreen(initialFile: file),
+                              ),
+                            );
+                            if (mounted) setState(() {});
+                          },
+                        );
+                      },
+                      childCount: _displayFiles.length,
+                    ),
+                  );
+                },
+              ),
+            ),
+          if (_loadingMore)
+            const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.only(bottom: 96),
+                child: Center(child: CupertinoActivityIndicator()),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SortChip extends StatelessWidget {
+  final String label;
+  final bool active;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  const _SortChip({
+    required this.label,
+    required this.active,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+        decoration: BoxDecoration(
+          color: active
+              ? AppColors.accent.withValues(alpha: 0.14)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: active ? AppColors.accent : AppColors.textSecondary(isDark),
+            fontSize: 11.5,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryPill extends StatelessWidget {
+  final String label;
+  final IconData? icon;
+  final bool selected;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  const _CategoryPill({
+    required this.label,
+    this.icon,
+    required this.selected,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassToggle.button(
+      value: selected,
+      onChanged: (_) => onTap(),
+      label: label,
+      icon: icon != null
+          ? Icon(
+              icon,
+              size: 14,
+              color: selected
+                  ? AppColors.accent
+                  : AppColors.textPrimary(isDark),
+            )
+          : null,
+      useOwnLayer: true,
+      settings: AppColors.glassSettings(isDark),
+      activeColor: AppColors.accent.withValues(alpha: 0.28),
+      height: 33,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+    );
+  }
+}
