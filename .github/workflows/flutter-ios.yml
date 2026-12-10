@@ -31,8 +31,27 @@ jobs:
     outputs:
       version: ${{ steps.ver.outputs.version }}
       tag_name: ${{ steps.ver.outputs.tag_name }}
-      already_released: ${{ steps.check_rel.outputs.exists }}
+      should_build: ${{ steps.check_diff.outputs.should_build == 'true' && steps.check_rel.outputs.already_released != 'true' }}
     steps:
+      - name: Checkout 代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: 检测是否有 iOS 相关改动
+        id: check_diff
+        run: |
+          if [ "${{ github.event.inputs.force_rebuild }}" = "true" ] || [[ "$GITHUB_REF" == refs/tags/* ]] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null | grep -E '^papershare_app/(lib|assets|ios|pubspec\.)' || true)
+          if [ -z "$CHANGED" ]; then
+            echo "无 iOS 相关代码改动，跳过打包"
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: 生成版本号
         id: ver
         run: |
@@ -53,28 +72,31 @@ jobs:
 
       - name: 检查该版本或当前提交是否已发布 IPA
         id: check_rel
+        if: steps.check_diff.outputs.should_build == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "${{ github.event.inputs.force_rebuild }}" = "true" ]; then
-            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "already_released=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if gh release view "${{ steps.ver.outputs.tag_name }}" --json assets -q '.assets[].name' 2>/dev/null | grep -q '\.ipa$'; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "该版本 IPA 已发布，跳过"
+            echo "already_released=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           SHORT_SHA="${GITHUB_SHA::7}"
           if gh release list --limit 15 --json tagName,assets -q ".[] | select(.tagName | contains(\"${SHORT_SHA}\")) | .assets[].name" 2>/dev/null | grep -q '\.ipa$'; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "当前提交 IPA 已发布，跳过"
+            echo "already_released=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "exists=false" >> "$GITHUB_OUTPUT"
+          echo "already_released=false" >> "$GITHUB_OUTPUT"
 
   build-and-release-ios:
     name: 构建 iOS 未签名 IPA 并发布 Release
     needs: prepare
-    if: needs.prepare.outputs.already_released != 'true'
+    if: needs.prepare.outputs.should_build == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     defaults:
