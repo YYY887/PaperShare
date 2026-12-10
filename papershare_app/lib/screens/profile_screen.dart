@@ -254,34 +254,53 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (!mounted) return;
       setState(() => _hasUpdate = true);
       final downloadUrl = apkAsset?['browser_download_url']?.toString() ?? '';
+      final assetName =
+          apkAsset?['name']?.toString() ?? 'papershare-$tagName.apk';
+      final expectedSize = (apkAsset?['size'] as num?)?.toInt() ?? 0;
+      final cachedPath =
+          await _findCachedApk(tagName, assetName, expectedSize);
+      if (!mounted) return;
+
       final confirm = await showCupertinoDialog<bool>(
         context: context,
         builder: (ctx) => CupertinoAlertDialog(
           title: Text('发现新版本 $tagName'),
           content: Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text(notes, maxLines: 6, overflow: TextOverflow.ellipsis),
+            child: Text(
+              cachedPath != null
+                  ? '该版本安装包已下载到本地，点击即可直接安装。\n\n$notes'
+                  : notes,
+              maxLines: 6,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
           actions: [
             CupertinoDialogAction(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('暂不更新'),
             ),
-            if (downloadUrl.isNotEmpty)
+            if (cachedPath != null || downloadUrl.isNotEmpty)
               CupertinoDialogAction(
                 isDefaultAction: true,
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('立即下载更新'),
+                child: Text(cachedPath != null ? '立即安装' : '立即下载更新'),
               ),
           ],
         ),
       );
 
-      if (confirm == true && downloadUrl.isNotEmpty && mounted) {
-        await _downloadAndInstallApk(
-          downloadUrl,
-          apkAsset?['name']?.toString() ?? 'papershare-update.apk',
-        );
+      if (confirm == true && mounted) {
+        if (cachedPath != null) {
+          await _launchApkInstaller(cachedPath);
+        } else if (downloadUrl.isNotEmpty) {
+          await _downloadAndInstallApk(
+            tagName: tagName,
+            url: downloadUrl,
+            fileName: assetName,
+            expectedSize: expectedSize,
+          );
+        }
       }
     } catch (_) {
       if (mounted) {
@@ -292,7 +311,56 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  Future<void> _downloadAndInstallApk(String url, String fileName) async {
+  Future<Directory> _updatesDir() async {
+    final docsDir = await getApplicationDocumentsDirectory();
+    final dir = Directory('${docsDir.path}${Platform.pathSeparator}updates');
+    if (!dir.existsSync()) {
+      dir.createSync(recursive: true);
+    }
+    return dir;
+  }
+
+  Future<String?> _findCachedApk(
+    String tagName,
+    String fileName,
+    int expectedSize,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedPath = prefs.getString('update_apk_path_$tagName');
+      final dir = await _updatesDir();
+      final fallbackPath = '${dir.path}${Platform.pathSeparator}$fileName';
+
+      for (final candidate in [?savedPath, fallbackPath]) {
+        final f = File(candidate);
+        if (f.existsSync()) {
+          final len = f.lengthSync();
+          if (len > 0 && (expectedSize <= 0 || len == expectedSize)) {
+            return candidate;
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> _launchApkInstaller(String apkPath) async {
+    final res = await OpenFilex.open(apkPath);
+    if (res.type != ResultType.done && mounted) {
+      showAppToast(
+        context,
+        '无法自动拉起安装器，请检查系统“安装未知应用”权限',
+        isError: true,
+      );
+    }
+  }
+
+  Future<void> _downloadAndInstallApk({
+    required String tagName,
+    required String url,
+    required String fileName,
+    required int expectedSize,
+  }) async {
     double progress = 0;
     StateSetter? dialogSetState;
     bool closed = false;
@@ -336,32 +404,51 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
 
+    String? partPath;
     try {
-      final dir = await getTemporaryDirectory();
+      final dir = await _updatesDir();
       final savePath = '${dir.path}${Platform.pathSeparator}$fileName';
+      partPath = '$savePath.part';
+      final partFile = File(partPath);
+      if (partFile.existsSync()) partFile.deleteSync();
+
       await Dio(
         BaseOptions(
           connectTimeout: const Duration(seconds: 15),
-          receiveTimeout: const Duration(minutes: 3),
+          receiveTimeout: const Duration(minutes: 5),
         ),
       ).download(
         url,
-        savePath,
+        partPath,
         onReceiveProgress: (received, total) {
-          if (total > 0 && !closed) {
-            dialogSetState?.call(() => progress = received / total);
+          final effectiveTotal = total > 0 ? total : expectedSize;
+          if (effectiveTotal > 0 && !closed) {
+            dialogSetState?.call(
+              () => progress = (received / effectiveTotal).clamp(0.0, 1.0),
+            );
           }
         },
       );
+
+      final finalFile = File(savePath);
+      if (finalFile.existsSync()) finalFile.deleteSync();
+      await File(partPath).rename(savePath);
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('update_apk_path_$tagName', savePath);
 
       if (!closed && mounted) {
         Navigator.of(context, rootNavigator: true).pop();
       }
       if (mounted) {
         showAppToast(context, '安装包下载完成，正在启动安装...');
-        await OpenFilex.open(savePath);
+        await _launchApkInstaller(savePath);
       }
     } catch (_) {
+      if (partPath != null) {
+        final f = File(partPath);
+        if (f.existsSync()) f.deleteSync();
+      }
       if (!closed && mounted) {
         Navigator.of(context, rootNavigator: true).pop();
       }
