@@ -288,28 +288,55 @@ jobs:
           name: papershare-ios-${{ needs.verify.outputs.version }}
           path: release-all
 
+      - name: Checkout 代码以生成中文更新日志
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 30
+          fetch-tags: true
+
+      - name: 生成中文更新日志
+        id: notes
+        run: |
+          PREV_TAG=$(git tag -l 'app-v*' --sort=-v:refname | grep -v "^${{ needs.verify.outputs.tag_name }}$" | head -n1 || true)
+          if [ -n "$PREV_TAG" ]; then
+            COMMITS=$(git log "${PREV_TAG}..HEAD" --pretty=format:"- %s" -- papershare_app/ .github/workflows/flutter-app.yml | head -n 15 || true)
+          else
+            COMMITS=$(git log -n 8 --pretty=format:"- %s" -- papershare_app/ .github/workflows/flutter-app.yml || true)
+          fi
+          if [ -z "$COMMITS" ]; then
+            COMMITS="- 优化应用性能与界面交互体验"
+          fi
+          {
+            echo "### ✨ 本次更新内容"
+            echo ""
+            echo "$COMMITS"
+            echo ""
+            echo "### 🚀 国内加速下载（Cloudflare 代理）"
+            echo "- Android (arm64-v8a)：https://dowload.qianqiu.dev/download/${{ needs.verify.outputs.tag_name }}/papershare-${{ needs.verify.outputs.version }}-arm64-v8a.apk"
+            echo "- Android (通用版)：https://dowload.qianqiu.dev/download/${{ needs.verify.outputs.tag_name }}/papershare-${{ needs.verify.outputs.version }}-universal.apk"
+            echo "- iOS (未签名 IPA)：https://dowload.qianqiu.dev/download/${{ needs.verify.outputs.tag_name }}/papershare-${{ needs.verify.outputs.version }}-unsigned.ipa"
+          } > release-notes.md
+
       - name: 发布到同一个 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.verify.outputs.tag_name }}
-          name: PaperShare App ${{ needs.verify.outputs.version }}
-          generate_release_notes: true
-          body: |
-            ### 🚀 国内加速下载（Cloudflare 代理）
-            - Android (arm64-v8a)：https://dowload.qianqiu.dev/download/${{ needs.verify.outputs.tag_name }}/papershare-${{ needs.verify.outputs.version }}-arm64-v8a.apk
-            - Android (通用版)：https://dowload.qianqiu.dev/download/${{ needs.verify.outputs.tag_name }}/papershare-${{ needs.verify.outputs.version }}-universal.apk
-            - iOS (未签名 IPA)：https://dowload.qianqiu.dev/download/${{ needs.verify.outputs.tag_name }}/papershare-${{ needs.verify.outputs.version }}-unsigned.ipa
+          name: PaperShare · 破万卷 ${{ needs.verify.outputs.version }}
+          generate_release_notes: false
+          body_path: release-notes.md
           files: release-all/*
 
       - name: 输出构建摘要
         run: |
           {
-            echo "## 📱 PaperShare App 构建发布状态"
+            echo "## 📱 PaperShare · 破万卷 构建发布状态"
             echo ""
-            echo "| 平台 | 状态 |"
+            echo "| 项目 | 内容 |"
             echo "| :--- | :--- |"
             echo "| **版本号** | \`${{ needs.verify.outputs.version }}\` |"
-            echo "| **Release Tag** | \`${{ needs.verify.outputs.tag_name }}\` |"
-            echo "| **Android** | \`${{ needs.build-android.result }}\` |"
-            echo "| **iOS** | \`${{ needs.build-ios.result }}\` |"
+            echo "| **Release 标签** | \`${{ needs.verify.outputs.tag_name }}\` |"
+            echo "| **Android 构建** | \`${{ needs.build-android.result }}\` |"
+            echo "| **iOS 构建** | \`${{ needs.build-ios.result }}\` |"
+            echo ""
+            cat release-notes.md
           } >> "$GITHUB_STEP_SUMMARY"

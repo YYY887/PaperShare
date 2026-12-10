@@ -170,10 +170,13 @@ async function fetchViaAtomFallback(origin) {
         seen.add(tag);
         const titleMatch = block.match(/<title>([^<]*)<\/title>/);
         const updatedMatch = block.match(/<updated>([^<]*)<\/updated>/);
+        const contentMatch = block.match(/<content[^>]*>([\s\S]*?)<\/content>/);
+        const body = contentMatch ? decodeHtmlAndStrip(contentMatch[1]) : '';
         tags.push({
           tag,
           title: titleMatch ? titleMatch[1] : tag,
           updated: updatedMatch ? updatedMatch[1] : '',
+          body,
         });
         if (tags.length >= 5) break;
       }
@@ -215,7 +218,7 @@ async function fetchViaAtomFallback(origin) {
         tag_name: item.tag,
         name: item.title,
         published_at: item.updated,
-        body: '',
+        body: item.body || '',
         assets,
       };
     }),
@@ -260,6 +263,20 @@ async function handleDownload(request, subpath) {
     status: upstream.status,
     headers: outHeaders,
   });
+}
+
+function decodeHtmlAndStrip(raw) {
+  return raw
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|li|h[1-6]|div)>/gi, '\n')
+    .replace(/<li>/gi, '- ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 function corsHeaders() {
