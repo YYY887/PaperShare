@@ -15,38 +15,34 @@ class AccountInfoScreen extends StatefulWidget {
 }
 
 class _AccountInfoScreenState extends State<AccountInfoScreen> {
-  final _usernameCtrl = TextEditingController();
-  final _emailCtrl = TextEditingController();
-  final _newPwdCtrl = TextEditingController();
-  final _confirmPwdCtrl = TextEditingController();
-
-  bool _savingProfile = false;
-  bool _savingPassword = false;
   bool _uploadingAvatar = false;
-  bool _obscureNewPwd = true;
-  bool _obscureConfirmPwd = true;
-  bool _initializedFields = false;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!_initializedFields) {
-      final user = AppStateScope.of(context).user;
-      if (user != null) {
-        _usernameCtrl.text = user.username;
-        _emailCtrl.text = user.email;
-        _initializedFields = true;
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _usernameCtrl.dispose();
-    _emailCtrl.dispose();
-    _newPwdCtrl.dispose();
-    _confirmPwdCtrl.dispose();
-    super.dispose();
+  void _showAvatarActionSheet() {
+    if (_uploadingAvatar) return;
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _pickAndUploadAvatar();
+            },
+            child: const Text(
+              '从相册选择',
+              style: TextStyle(color: Color(0xFF111827)),
+            ),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text(
+            '取消',
+            style: TextStyle(color: Color(0xFF111827)),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _pickAndUploadAvatar() async {
@@ -67,7 +63,7 @@ class _AccountInfoScreenState extends State<AccountInfoScreen> {
       if (!mounted) return;
       await AppStateScope.of(context).refreshMe();
       if (mounted) {
-        showAppToast(context, '头像更新成功');
+        showAppToast(context, '头像已更新');
       }
     } catch (e) {
       if (mounted) {
@@ -78,422 +74,446 @@ class _AccountInfoScreenState extends State<AccountInfoScreen> {
     }
   }
 
-  Future<void> _saveProfile() async {
-    if (_savingProfile) return;
-    final appState = AppStateScope.of(context);
-    final current = appState.user;
-    if (current == null) return;
+  Future<void> _editSingleField({
+    required String title,
+    required String initialValue,
+    required String placeholder,
+    required String fieldKey,
+    TextInputType keyboardType = TextInputType.text,
+  }) async {
+    final ctrl = TextEditingController(text: initialValue);
+    bool saving = false;
 
-    final username = _usernameCtrl.text.trim();
-    final email = _emailCtrl.text.trim();
-
-    if (username.isEmpty) {
-      showAppToast(context, '用户名不能为空', isError: true);
-      return;
-    }
-    if (email.isEmpty || !email.contains('@')) {
-      showAppToast(context, '请输入有效的邮箱地址', isError: true);
-      return;
-    }
-
-    final payload = <String, dynamic>{};
-    if (username != current.username) payload['username'] = username;
-    if (email != current.email) payload['email'] = email;
-
-    if (payload.isEmpty) {
-      showAppToast(context, '信息未发生变化');
-      return;
-    }
-
-    setState(() => _savingProfile = true);
-    try {
-      await ApiClient.instance.dio.put('/users/me', data: payload);
-      if (!mounted) return;
-      await appState.refreshMe();
-      if (mounted) {
-        showAppToast(context, '个人信息已更新');
-      }
-    } catch (e) {
-      if (mounted) {
-        showAppToast(context, ApiClient.extractErrorMessage(e), isError: true);
-      }
-    } finally {
-      if (mounted) setState(() => _savingProfile = false);
-    }
-  }
-
-  Future<void> _changePassword() async {
-    if (_savingPassword) return;
-    final newPwd = _newPwdCtrl.text;
-    final confirmPwd = _confirmPwdCtrl.text;
-
-    if (newPwd.length < 6) {
-      showAppToast(context, '新密码长度不能少于 6 位', isError: true);
-      return;
-    }
-    if (newPwd != confirmPwd) {
-      showAppToast(context, '两次输入的密码不一致', isError: true);
-      return;
-    }
-
-    setState(() => _savingPassword = true);
-    try {
-      await ApiClient.instance.dio.put(
-        '/users/me',
-        data: {'password': newPwd},
-      );
-      if (mounted) {
-        _newPwdCtrl.clear();
-        _confirmPwdCtrl.clear();
-        FocusScope.of(context).unfocus();
-        showAppToast(context, '密码修改成功');
-      }
-    } catch (e) {
-      if (mounted) {
-        showAppToast(context, ApiClient.extractErrorMessage(e), isError: true);
-      }
-    } finally {
-      if (mounted) setState(() => _savingPassword = false);
-    }
-  }
-
-  BoxDecoration _inputDecoration() {
-    return BoxDecoration(
-      color: const Color(0xFFF8FAFC),
-      borderRadius: BorderRadius.circular(AppRadius.input),
-      border: Border.all(
-        color: AppColors.primary.withValues(alpha: 0.24),
-        width: 1.2,
+    await showCupertinoDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => CupertinoAlertDialog(
+          title: Text(title),
+          content: Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: CupertinoTextField(
+              controller: ctrl,
+              autofocus: true,
+              keyboardType: keyboardType,
+              placeholder: placeholder,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFE5E7EB)),
+              ),
+            ),
+          ),
+          actions: [
+            CupertinoDialogAction(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('取消'),
+            ),
+            CupertinoDialogAction(
+              isDefaultAction: true,
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final val = ctrl.text.trim();
+                      if (val.isEmpty) {
+                        showAppToast(context, '内容不能为空', isError: true);
+                        return;
+                      }
+                      if (fieldKey == 'email' && !val.contains('@')) {
+                        showAppToast(context, '请输入有效的邮箱地址', isError: true);
+                        return;
+                      }
+                      if (val == initialValue) {
+                        Navigator.pop(ctx);
+                        return;
+                      }
+                      setDialogState(() => saving = true);
+                      try {
+                        await ApiClient.instance.dio.put(
+                          '/users/me',
+                          data: {fieldKey: val},
+                        );
+                        if (!mounted) return;
+                        await AppStateScope.of(context).refreshMe();
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) showAppToast(context, '已保存');
+                      } catch (e) {
+                        setDialogState(() => saving = false);
+                        if (mounted) {
+                          showAppToast(
+                            context,
+                            ApiClient.extractErrorMessage(e),
+                            isError: true,
+                          );
+                        }
+                      }
+                    },
+              child: Text(saving ? '保存中...' : '保存'),
+            ),
+          ],
+        ),
       ),
     );
+    ctrl.dispose();
+  }
+
+  Future<void> _showPasswordDialog() async {
+    final newPwdCtrl = TextEditingController();
+    final confirmPwdCtrl = TextEditingController();
+    bool saving = false;
+
+    await showCupertinoDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => CupertinoAlertDialog(
+          title: const Text('修改登录密码'),
+          content: Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Column(
+              children: [
+                CupertinoTextField(
+                  controller: newPwdCtrl,
+                  obscureText: true,
+                  placeholder: '新密码（至少 6 位）',
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFE5E7EB)),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                CupertinoTextField(
+                  controller: confirmPwdCtrl,
+                  obscureText: true,
+                  placeholder: '再次输入新密码',
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFE5E7EB)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            CupertinoDialogAction(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('取消'),
+            ),
+            CupertinoDialogAction(
+              isDefaultAction: true,
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final pwd = newPwdCtrl.text;
+                      final confirm = confirmPwdCtrl.text;
+                      if (pwd.length < 6) {
+                        showAppToast(context, '密码长度不能少于 6 位', isError: true);
+                        return;
+                      }
+                      if (pwd != confirm) {
+                        showAppToast(context, '两次输入的密码不一致', isError: true);
+                        return;
+                      }
+                      setDialogState(() => saving = true);
+                      try {
+                        await ApiClient.instance.dio.put(
+                          '/users/me',
+                          data: {'password': pwd},
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) showAppToast(context, '密码修改成功');
+                      } catch (e) {
+                        setDialogState(() => saving = false);
+                        if (mounted) {
+                          showAppToast(
+                            context,
+                            ApiClient.extractErrorMessage(e),
+                            isError: true,
+                          );
+                        }
+                      }
+                    },
+              child: Text(saving ? '提交中...' : '确认修改'),
+            ),
+          ],
+        ),
+      ),
+    );
+    newPwdCtrl.dispose();
+    confirmPwdCtrl.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final appState = AppStateScope.of(context);
-    final user = appState.user;
+    final user = AppStateScope.of(context).user;
 
-    return Stack(
-      children: [
-        const Positioned.fill(child: GlassBackdrop(isDark: false)),
-        Scaffold(
-          backgroundColor: Colors.transparent,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            scrolledUnderElevation: 0,
-            centerTitle: true,
-            leading: CupertinoButton(
-              padding: EdgeInsets.zero,
-              onPressed: () => Navigator.of(context).pop(),
-              child: Icon(
-                CupertinoIcons.back,
-                color: AppColors.textPrimary(false),
-              ),
-            ),
-            title: Text('我的信息', style: AppText.title(false)),
+    return Scaffold(
+      backgroundColor: const Color(0xFFF6F7F9),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFFF6F7F9),
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
+        leading: CupertinoButton(
+          padding: EdgeInsets.zero,
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Icon(
+            CupertinoIcons.back,
+            color: Color(0xFF111827),
           ),
-        body: user == null
-            ? Center(child: Text('请先登录', style: AppText.body(false)))
-            : ListView(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  AppSpacing.md,
-                  AppSpacing.lg,
-                  36,
-                ),
-                children: [
-                  Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 560),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Avatar card
-                          Container(
-                            padding: const EdgeInsets.all(AppSpacing.lg),
-                            decoration: BoxDecoration(
-                              color: AppColors.cardBg(false),
-                              borderRadius:
-                                  BorderRadius.circular(AppRadius.card),
-                              border: Border.all(
-                                color: AppColors.cardBorder(false),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                UserAvatar(
-                                  avatar: user.avatar,
-                                  username: user.username,
-                                  size: 58,
-                                ),
-                                const SizedBox(width: AppSpacing.md),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        user.username,
-                                        style: AppText.headline(false),
-                                      ),
-                                      const SizedBox(height: 3),
-                                      Text(
-                                        'ID: ${user.id} · ${user.role == "admin" ? "管理员" : "普通用户"}',
-                                        style: AppText.caption(false),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                CupertinoButton(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 8,
-                                  ),
-                                  color: AppColors.primary
-                                      .withValues(alpha: 0.12),
-                                  borderRadius:
-                                      BorderRadius.circular(AppRadius.pill),
-                                  onPressed: _uploadingAvatar
-                                      ? null
-                                      : _pickAndUploadAvatar,
-                                  child: Text(
-                                    _uploadingAvatar ? '上传中...' : '更换头像',
-                                    style: AppText.caption(
-                                      false,
-                                      color: AppColors.primary,
-                                      weight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                              ],
+        ),
+        title: const Text(
+          '基本信息',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF111827),
+          ),
+        ),
+      ),
+      body: user == null
+          ? const Center(
+              child: Text(
+                '请先登录',
+                style: TextStyle(color: Color(0xFF6B7280)),
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
+              children: [
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(left: 4, bottom: 8),
+                          child: Text(
+                            '基本信息',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Color(0xFF6B7280),
                             ),
                           ),
-
-                          const SizedBox(height: AppSpacing.lg),
-
-                          // Basic profile card
-                          Container(
-                            padding: const EdgeInsets.all(AppSpacing.lg),
-                            decoration: BoxDecoration(
-                              color: AppColors.cardBg(false),
-                              borderRadius:
-                                  BorderRadius.circular(AppRadius.card),
-                              border: Border.all(
-                                color: AppColors.cardBorder(false),
+                        ),
+                        _MinimalCard(
+                          child: Column(
+                            children: [
+                              _InfoRow(
+                                label: '头像',
+                                onTap: _showAvatarActionSheet,
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (_uploadingAvatar)
+                                      const CupertinoActivityIndicator(
+                                        radius: 10,
+                                      )
+                                    else
+                                      UserAvatar(
+                                        avatar: user.avatar,
+                                        username: user.username,
+                                        size: 36,
+                                      ),
+                                    const SizedBox(width: 8),
+                                    const Icon(
+                                      CupertinoIcons.chevron_right,
+                                      size: 14,
+                                      color: Color(0xFF9CA3AF),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '基本资料',
-                                  style: AppText.headline(false),
+                              const _MinimalDivider(),
+                              _InfoRow(
+                                label: '昵称',
+                                value: user.username,
+                                onTap: () => _editSingleField(
+                                  title: '修改昵称',
+                                  initialValue: user.username,
+                                  placeholder: '请输入新昵称',
+                                  fieldKey: 'username',
                                 ),
-                                const SizedBox(height: AppSpacing.md),
-                                Text(
-                                  '用户名',
-                                  style: AppText.caption(
-                                    false,
-                                    weight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                CupertinoTextField(
-                                  controller: _usernameCtrl,
-                                  placeholder: '请输入用户名',
-                                  placeholderStyle: const TextStyle(
-                                    color: Color(0xFF94A3B8),
-                                    fontSize: 14,
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 12,
-                                  ),
-                                  decoration: _inputDecoration(),
-                                  style: AppText.body(false),
-                                ),
-                                const SizedBox(height: AppSpacing.md),
-                                Text(
-                                  '绑定邮箱',
-                                  style: AppText.caption(
-                                    false,
-                                    weight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                CupertinoTextField(
-                                  controller: _emailCtrl,
+                              ),
+                              const _MinimalDivider(),
+                              _InfoRow(
+                                label: '邮箱',
+                                value: user.email,
+                                onTap: () => _editSingleField(
+                                  title: '修改绑定邮箱',
+                                  initialValue: user.email,
+                                  placeholder: '请输入新邮箱',
+                                  fieldKey: 'email',
                                   keyboardType: TextInputType.emailAddress,
-                                  placeholder: '请输入邮箱地址',
-                                  placeholderStyle: const TextStyle(
-                                    color: Color(0xFF94A3B8),
-                                    fontSize: 14,
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 12,
-                                  ),
-                                  decoration: _inputDecoration(),
-                                  style: AppText.body(false),
                                 ),
-                                const SizedBox(height: AppSpacing.lg),
-                                SizedBox(
-                                  width: double.infinity,
-                                  height: 46,
-                                  child: CupertinoButton(
-                                    padding: EdgeInsets.zero,
-                                    color: AppColors.primary,
-                                    borderRadius:
-                                        BorderRadius.circular(AppRadius.pill),
-                                    onPressed:
-                                        _savingProfile ? null : _saveProfile,
-                                    child: Text(
-                                      _savingProfile ? '保存中...' : '保存基本资料',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-
-                          const SizedBox(height: AppSpacing.lg),
-
-                          // Change password card
-                          Container(
-                            padding: const EdgeInsets.all(AppSpacing.lg),
-                            decoration: BoxDecoration(
-                              color: AppColors.cardBg(false),
-                              borderRadius:
-                                  BorderRadius.circular(AppRadius.card),
-                              border: Border.all(
-                                color: AppColors.cardBorder(false),
                               ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '修改密码',
-                                  style: AppText.headline(false),
-                                ),
-                                const SizedBox(height: AppSpacing.md),
-                                Text(
-                                  '新密码',
-                                  style: AppText.caption(
-                                    false,
-                                    weight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                CupertinoTextField(
-                                  controller: _newPwdCtrl,
-                                  obscureText: _obscureNewPwd,
-                                  placeholder: '至少 6 位字符',
-                                  placeholderStyle: const TextStyle(
-                                    color: Color(0xFF94A3B8),
-                                    fontSize: 14,
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 12,
-                                  ),
-                                  decoration: _inputDecoration(),
-                                  style: AppText.body(false),
-                                  suffix: Padding(
-                                    padding: const EdgeInsets.only(right: 8),
-                                    child: GestureDetector(
-                                      onTap: () => setState(
-                                        () => _obscureNewPwd = !_obscureNewPwd,
-                                      ),
-                                      child: Icon(
-                                        _obscureNewPwd
-                                            ? CupertinoIcons.eye_slash
-                                            : CupertinoIcons.eye,
-                                        size: 18,
-                                        color: AppColors.textSecondary(false),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: AppSpacing.md),
-                                Text(
-                                  '确认新密码',
-                                  style: AppText.caption(
-                                    false,
-                                    weight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                CupertinoTextField(
-                                  controller: _confirmPwdCtrl,
-                                  obscureText: _obscureConfirmPwd,
-                                  placeholder: '再次输入新密码',
-                                  placeholderStyle: const TextStyle(
-                                    color: Color(0xFF94A3B8),
-                                    fontSize: 14,
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 12,
-                                  ),
-                                  decoration: _inputDecoration(),
-                                  style: AppText.body(false),
-                                  suffix: Padding(
-                                    padding: const EdgeInsets.only(right: 8),
-                                    child: GestureDetector(
-                                      onTap: () => setState(
-                                        () => _obscureConfirmPwd =
-                                            !_obscureConfirmPwd,
-                                      ),
-                                      child: Icon(
-                                        _obscureConfirmPwd
-                                            ? CupertinoIcons.eye_slash
-                                            : CupertinoIcons.eye,
-                                        size: 18,
-                                        color: AppColors.textSecondary(false),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: AppSpacing.lg),
-                                SizedBox(
-                                  width: double.infinity,
-                                  height: 46,
-                                  child: CupertinoButton(
-                                    padding: EdgeInsets.zero,
-                                    color: AppColors.actionPressed,
-                                    borderRadius:
-                                        BorderRadius.circular(AppRadius.pill),
-                                    onPressed: _savingPassword
-                                        ? null
-                                        : _changePassword,
-                                    child: Text(
-                                      _savingPassword ? '提交中...' : '确认修改密码',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        const Padding(
+                          padding: EdgeInsets.only(left: 4, bottom: 8),
+                          child: Text(
+                            '账号与安全',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Color(0xFF6B7280),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                        _MinimalCard(
+                          child: Column(
+                            children: [
+                              _InfoRow(
+                                label: '用户 ID',
+                                value: '${user.id}',
+                                showChevron: false,
+                              ),
+                              const _MinimalDivider(),
+                              _InfoRow(
+                                label: '账号身份',
+                                value: user.role == 'admin' ? '管理员' : '普通用户',
+                                showChevron: false,
+                              ),
+                              const _MinimalDivider(),
+                              _InfoRow(
+                                label: '登录密码',
+                                actionText: '去修改',
+                                showChevron: false,
+                                onTap: _showPasswordDialog,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-        ),
-      ],
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+class _MinimalCard extends StatelessWidget {
+  final Widget child;
+
+  const _MinimalCard({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  final String label;
+  final String? value;
+  final String? actionText;
+  final Widget? trailing;
+  final bool showChevron;
+  final VoidCallback? onTap;
+
+  const _InfoRow({
+    required this.label,
+    this.value,
+    this.actionText,
+    this.trailing,
+    this.showChevron = true,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+      child: Row(
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w400,
+              color: Color(0xFF111827),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: trailing ??
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (actionText != null)
+                        Text(
+                          actionText!,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: Color(0xFF2563EB),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        )
+                      else if (value != null)
+                        Flexible(
+                          child: Text(
+                            value!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: Color(0xFF6B7280),
+                            ),
+                          ),
+                        ),
+                      if (showChevron && onTap != null) ...[
+                        const SizedBox(width: 6),
+                        const Icon(
+                          CupertinoIcons.chevron_right,
+                          size: 14,
+                          color: Color(0xFF9CA3AF),
+                        ),
+                      ],
+                    ],
+                  ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (onTap == null) return content;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: content,
+    );
+  }
+}
+
+class _MinimalDivider extends StatelessWidget {
+  const _MinimalDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.symmetric(horizontal: 16),
+      child: Divider(
+        height: 1,
+        color: Color(0xFFF1F5F9),
+      ),
     );
   }
 }

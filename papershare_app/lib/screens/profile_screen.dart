@@ -293,413 +293,323 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final appState = AppStateScope.of(context);
-    final isDark = appState.isDark;
+    final config = appState.publicConfig;
     final topPad = MediaQuery.paddingOf(context).top + 54;
     final bottomPad = MediaQuery.paddingOf(context).bottom + 100;
 
-    return RefreshIndicator(
-      onRefresh: () async {
-        await _refreshLocalCount();
-        if (appState.isLoggedIn) {
-          await appState.refreshMe();
-        }
-      },
-      edgeOffset: topPad,
-      child: ListView(
-        controller: widget.scrollController,
-        physics: const AlwaysScrollableScrollPhysics(
-          parent: BouncingScrollPhysics(),
-        ),
-        padding: EdgeInsets.fromLTRB(
-          AppSpacing.lg,
-          topPad + AppSpacing.sm,
-          AppSpacing.lg,
-          bottomPad,
-        ),
-        children: [
-          Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (!appState.isLoggedIn) ...[
-                    Container(
-                      padding: const EdgeInsets.all(AppSpacing.xl),
-                      decoration: BoxDecoration(
-                        color: AppColors.cardBg(isDark),
-                        borderRadius: BorderRadius.circular(AppRadius.card),
-                        border: Border.all(color: AppColors.cardBorder(isDark)),
-                      ),
-                      child: Column(
-                        children: [
-                          CircleAvatar(
-                            radius: 32,
-                            backgroundColor:
-                                AppColors.primary.withValues(alpha: 0.14),
-                            child: const Icon(
-                              CupertinoIcons.person_fill,
-                              size: 30,
-                              color: AppColors.primary,
+    return Container(
+      color: const Color(0xFFF6F7F9),
+      child: RefreshIndicator(
+        onRefresh: () async {
+          await _refreshLocalCount();
+          if (appState.isLoggedIn) {
+            await appState.refreshMe();
+          }
+        },
+        edgeOffset: topPad,
+        child: ListView(
+          controller: widget.scrollController,
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          padding: EdgeInsets.fromLTRB(16, topPad + 10, 16, bottomPad),
+          children: [
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // 1. Clean floating User Header (matching reference)
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        if (appState.isLoggedIn) {
+                          _openAccountInfo();
+                        } else {
+                          Navigator.of(context).push(
+                            CupertinoPageRoute(
+                              fullscreenDialog: true,
+                              builder: (_) => const LoginScreen(),
                             ),
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          Text('游客模式', style: AppText.title(isDark)),
-                          const SizedBox(height: 6),
-                          Text(
-                            '当前可免登录浏览全站资料；登录后可下载完整文件、每日签到领积分、上传分享赚积分',
-                            textAlign: TextAlign.center,
-                            style: AppText.body(
-                              isDark,
-                              color: AppColors.textSecondary(isDark),
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.lg),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 48,
-                            child: CupertinoButton(
-                              color: AppColors.actionPressed,
-                              borderRadius:
-                                  BorderRadius.circular(AppRadius.pill),
-                              padding: EdgeInsets.zero,
-                              onPressed: () {
-                                Navigator.of(context).push(
-                                  CupertinoPageRoute(
-                                    fullscreenDialog: true,
-                                    builder: (_) => const LoginScreen(),
-                                  ),
-                                );
-                              },
-                              child: const Text(
-                                '登录 / 注册账号',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ] else ...[
-                    // Logged in User Header
-                    Container(
-                      padding: const EdgeInsets.all(AppSpacing.lg),
-                      decoration: BoxDecoration(
-                        color: AppColors.cardBg(isDark),
-                        borderRadius: BorderRadius.circular(AppRadius.card),
-                        border: Border.all(color: AppColors.cardBorder(isDark)),
-                      ),
-                      child: Column(
-                        children: [
-                          Row(
-                            children: [
+                          );
+                        }
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          children: [
+                            if (appState.isLoggedIn)
                               UserAvatar(
                                 avatar: appState.user!.avatar,
                                 username: appState.user!.username,
                                 size: 52,
-                              ),
-                              const SizedBox(width: AppSpacing.md),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      appState.user!.username,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppText.title(isDark),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      appState.user!.email,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppText.caption(isDark),
-                                    ),
-                                  ],
+                              )
+                            else
+                              CircleAvatar(
+                                radius: 26,
+                                backgroundColor: const Color(0xFFE2E8F0),
+                                child: const Icon(
+                                  CupertinoIcons.person_fill,
+                                  size: 26,
+                                  color: Color(0xFF64748B),
                                 ),
                               ),
-                              GestureDetector(
-                                onTap: () =>
-                                    _openRecords(ProfileRecordKind.points),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color:
-                                        AppColors.warning.withValues(alpha: 0.16),
-                                    borderRadius:
-                                        BorderRadius.circular(AppRadius.input),
-                                  ),
-                                  child: Row(
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
                                     children: [
-                                      const Icon(
-                                        CupertinoIcons.sparkles,
-                                        size: 13,
-                                        color: AppColors.warning,
+                                      Flexible(
+                                        child: Text(
+                                          appState.isLoggedIn
+                                              ? appState.user!.username
+                                              : '未登录',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF111827),
+                                            decoration: TextDecoration.none,
+                                          ),
+                                        ),
                                       ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        '${appState.user!.points} 积分',
-                                        style: AppText.caption(
-                                          isDark,
-                                          color: AppColors.warning,
-                                          weight: FontWeight.w700,
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFE5E7EB),
+                                          borderRadius:
+                                              BorderRadius.circular(5),
+                                        ),
+                                        child: Text(
+                                          appState.isLoggedIn
+                                              ? (appState.user!.role == 'admin'
+                                                  ? '管理员'
+                                                  : '普通用户')
+                                              : '游客',
+                                          style: const TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: Color(0xFF6B7280),
+                                            decoration: TextDecoration.none,
+                                          ),
                                         ),
                                       ),
                                     ],
                                   ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: AppSpacing.lg),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: SizedBox(
-                                  height: 44,
-                                  child: CupertinoButton(
-                                    padding: EdgeInsets.zero,
-                                    borderRadius:
-                                        BorderRadius.circular(AppRadius.pill),
-                                    color: appState.signedToday
-                                        ? AppColors.success
-                                            .withValues(alpha: 0.16)
-                                        : AppColors.actionPressed,
-                                    onPressed: appState.signedToday
-                                        ? null
-                                        : _handleSignIn,
-                                    child: Text(
-                                      appState.signedToday
-                                          ? '今日已签到 ✓'
-                                          : '每日签到 (+${appState.publicConfig.signInPoints}积分)',
-                                      style: TextStyle(
-                                        color: appState.signedToday
-                                            ? AppColors.actionPressed
-                                            : Colors.white,
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 13.5,
-                                      ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    appState.isLoggedIn
+                                        ? appState.user!.email
+                                        : '点击登录或注册账号',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      color: Color(0xFF9CA3AF),
+                                      decoration: TextDecoration.none,
                                     ),
                                   ),
-                                ),
+                                ],
                               ),
-                              const SizedBox(width: 10),
-                              SizedBox(
-                                height: 44,
-                                child: CupertinoButton(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 18,
-                                  ),
-                                  borderRadius:
-                                      BorderRadius.circular(AppRadius.pill),
-                                  color: AppColors.danger.withValues(alpha: 0.14),
-                                  onPressed: () async {
-                                    await appState.logout();
-                                    if (context.mounted) {
-                                      showAppToast(context, '已退出登录');
-                                    }
-                                  },
-                                  child: const Text(
-                                    '退出',
-                                    style: TextStyle(
-                                      color: AppColors.danger,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13.5,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                            ),
+                            const Icon(
+                              CupertinoIcons.chevron_right,
+                              size: 16,
+                              color: Color(0xFF9CA3AF),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
 
-                    const SizedBox(height: AppSpacing.lg),
-                    Padding(
-                      padding: const EdgeInsets.only(left: 4, bottom: 6),
-                      child: Text('账号与内容', style: AppText.caption(isDark)),
-                    ),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: AppColors.cardBg(isDark),
-                        borderRadius: BorderRadius.circular(AppRadius.card),
-                        border: Border.all(color: AppColors.cardBorder(isDark)),
+                    const SizedBox(height: 16),
+
+                    // 2. Single-line Action Banner Card (matching reference)
+                    _CleanCard(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                !appState.isLoggedIn
+                                    ? '登录后可签到领积分与下载资料'
+                                    : (appState.signedToday
+                                        ? '今日已签到，继续分享赚积分'
+                                        : '每日签到领 +${config.signInPoints} 积分'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                  color: Color(0xFF1F2937),
+                                  decoration: TextDecoration.none,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            GestureDetector(
+                              onTap: () {
+                                if (!appState.isLoggedIn) {
+                                  Navigator.of(context).push(
+                                    CupertinoPageRoute(
+                                      fullscreenDialog: true,
+                                      builder: (_) => const LoginScreen(),
+                                    ),
+                                  );
+                                } else if (!appState.signedToday) {
+                                  _handleSignIn();
+                                }
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 7,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: appState.isLoggedIn &&
+                                          appState.signedToday
+                                      ? const Color(0xFFE5E7EB)
+                                      : const Color(0xFFFDE08D),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  !appState.isLoggedIn
+                                      ? '立即登录'
+                                      : (appState.signedToday
+                                          ? '已签到'
+                                          : (_signingIn ? '签到中' : '立即签到')),
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: appState.isLoggedIn &&
+                                            appState.signedToday
+                                        ? const Color(0xFF6B7280)
+                                        : const Color(0xFF6B4400),
+                                    decoration: TextDecoration.none,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
+                    ),
+
+                    if (appState.isLoggedIn) ...[
+                      const SizedBox(height: 12),
+
+                      // 3. Group 1: Downloads & Points
+                      _CleanCard(
+                        child: Column(
+                          children: [
+                            _CleanRow(
+                              icon: CupertinoIcons.arrow_down_circle,
+                              title: '我的下载',
+                              trailingText: _localCount > 0
+                                  ? '$_localCount 个本地文件'
+                                  : '查看记录',
+                              onTap: () =>
+                                  _openRecords(ProfileRecordKind.downloads),
+                            ),
+                            const _CleanDivider(),
+                            _CleanRow(
+                              icon: CupertinoIcons.sparkles,
+                              title: '我的积分',
+                              trailingText: '${appState.user!.points} 积分',
+                              onTap: () =>
+                                  _openRecords(ProfileRecordKind.points),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+
+                    const SizedBox(height: 12),
+
+                    // 4. Group 2: Points Rules highlight row
+                    _CleanCard(
+                      child: _CleanRow(
+                        icon: CupertinoIcons.doc_text,
+                        title: '积分规则',
+                        badgeText:
+                            '签到 +${config.signInPoints} · 上传 +${config.uploadReward}',
+                        onTap: _openPointsRules,
+                      ),
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    // 5. Group 3: Account & Settings rows
+                    _CleanCard(
                       child: Column(
                         children: [
-                          _MenuTile(
-                            icon: CupertinoIcons.person_crop_circle_fill,
-                            iconColor: AppColors.primary,
-                            title: '我的信息',
-                            subtitle: '修改用户名、邮箱、头像与登录密码',
-                            isDark: isDark,
-                            onTap: _openAccountInfo,
+                          if (appState.isLoggedIn) ...[
+                            _CleanRow(
+                              icon: CupertinoIcons.person,
+                              title: '我的信息',
+                              onTap: _openAccountInfo,
+                            ),
+                            const _CleanDivider(),
+                            _CleanRow(
+                              icon: CupertinoIcons.cloud_upload,
+                              title: '我的上传',
+                              onTap: () =>
+                                  _openRecords(ProfileRecordKind.uploads),
+                            ),
+                            const _CleanDivider(),
+                            _CleanRow(
+                              icon: CupertinoIcons.heart,
+                              title: '我的收藏',
+                              onTap: () =>
+                                  _openRecords(ProfileRecordKind.favorites),
+                            ),
+                            const _CleanDivider(),
+                          ],
+                          _CleanRow(
+                            icon: CupertinoIcons.gear,
+                            title: '检查更新',
+                            trailingText: _checkingUpdate
+                                ? '检查中...'
+                                : 'v${AppConstants.appVersion}',
+                            showDot: _hasUpdate,
+                            onTap: _checkAppUpdate,
                           ),
-                          _MenuDivider(isDark: isDark),
-                          _MenuTile(
-                            icon: CupertinoIcons.arrow_down_circle_fill,
-                            iconColor: AppColors.primary,
-                            title: '我的下载',
-                            subtitle: _localCount > 0
-                                ? '本地已缓存 $_localCount 个文件'
-                                : '查看已下载的资料记录',
-                            isDark: isDark,
-                            onTap: () =>
-                                _openRecords(ProfileRecordKind.downloads),
-                          ),
-                          _MenuDivider(isDark: isDark),
-                          _MenuTile(
-                            icon: CupertinoIcons.cloud_upload_fill,
-                            iconColor: AppColors.success,
-                            title: '我的上传',
-                            subtitle: '查看上传资料的审核状态',
-                            isDark: isDark,
-                            onTap: () => _openRecords(ProfileRecordKind.uploads),
-                          ),
-                          _MenuDivider(isDark: isDark),
-                          _MenuTile(
-                            icon: CupertinoIcons.heart_fill,
-                            iconColor: AppColors.danger,
-                            title: '我的收藏',
-                            subtitle: '查看点赞收藏的资料',
-                            isDark: isDark,
-                            onTap: () =>
-                                _openRecords(ProfileRecordKind.favorites),
-                          ),
-                          _MenuDivider(isDark: isDark),
-                          _MenuTile(
-                            icon: CupertinoIcons.sparkles,
-                            iconColor: AppColors.warning,
-                            title: '积分明细',
-                            subtitle: '查看签到、下载与上传积分变动',
-                            isDark: isDark,
-                            onTap: () => _openRecords(ProfileRecordKind.points),
-                          ),
+                          if (appState.isLoggedIn) ...[
+                            const _CleanDivider(),
+                            _CleanRow(
+                              icon: CupertinoIcons.square_arrow_right,
+                              title: '退出登录',
+                              titleColor: AppColors.danger,
+                              iconColor: AppColors.danger,
+                              onTap: () async {
+                                await appState.logout();
+                                if (context.mounted) {
+                                  showAppToast(context, '已退出登录');
+                                }
+                              },
+                            ),
+                          ],
                         ],
                       ),
                     ),
                   ],
-
-                  const SizedBox(height: AppSpacing.lg),
-                  Padding(
-                    padding: const EdgeInsets.only(left: 4, bottom: 6),
-                    child: Text('应用与规则', style: AppText.caption(isDark)),
-                  ),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: AppColors.cardBg(isDark),
-                      borderRadius: BorderRadius.circular(AppRadius.card),
-                      border: Border.all(color: AppColors.cardBorder(isDark)),
-                    ),
-                    child: Column(
-                      children: [
-                        _MenuTile(
-                          icon: CupertinoIcons.doc_text_fill,
-                          iconColor: AppColors.warning,
-                          title: '积分规则',
-                          subtitle: '查看签到、上传与下载积分说明',
-                          isDark: isDark,
-                          onTap: _openPointsRules,
-                        ),
-                        _MenuDivider(isDark: isDark),
-                        _MenuTile(
-                          icon: CupertinoIcons.arrow_down_doc_fill,
-                          iconColor: AppColors.actionPressed,
-                          title: '检查更新',
-                          subtitle: _checkingUpdate
-                              ? '正在检查最新版本...'
-                              : '当前版本 v${AppConstants.appVersion}',
-                          showDot: _hasUpdate,
-                          isDark: isDark,
-                          onTap: _checkAppUpdate,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MenuTile extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final bool showDot;
-  final bool isDark;
-  final VoidCallback onTap;
-
-  const _MenuTile({
-    required this.icon,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    this.showDot = false,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.card),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.lg,
-          vertical: AppSpacing.md,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: iconColor.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(AppRadius.chip),
-              ),
-              child: Icon(icon, size: 18, color: iconColor),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: AppText.headline(isDark)),
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: AppText.caption(isDark)),
-                ],
-              ),
-            ),
-            if (showDot)
-              Container(
-                width: 8,
-                height: 8,
-                margin: const EdgeInsets.only(right: 6),
-                decoration: const BoxDecoration(
-                  color: AppColors.danger,
-                  shape: BoxShape.circle,
                 ),
               ),
-            Icon(
-              CupertinoIcons.chevron_right,
-              size: 15,
-              color: AppColors.textTertiary(isDark),
             ),
           ],
         ),
@@ -708,18 +618,146 @@ class _MenuTile extends StatelessWidget {
   }
 }
 
-class _MenuDivider extends StatelessWidget {
-  final bool isDark;
+class _CleanCard extends StatelessWidget {
+  final Widget child;
 
-  const _MenuDivider({required this.isDark});
+  const _CleanCard({required this.child});
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 62, right: 16),
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.025),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+}
+
+class _CleanRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String? trailingText;
+  final String? badgeText;
+  final bool showDot;
+  final Color? titleColor;
+  final Color? iconColor;
+  final VoidCallback onTap;
+
+  const _CleanRow({
+    required this.icon,
+    required this.title,
+    this.trailingText,
+    this.badgeText,
+    this.showDot = false,
+    this.titleColor,
+    this.iconColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 20,
+              color: iconColor ?? const Color(0xFF1F2937),
+            ),
+            const SizedBox(width: 12),
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                color: titleColor ?? const Color(0xFF111827),
+                decoration: TextDecoration.none,
+              ),
+            ),
+            if (badgeText != null) ...[
+              const SizedBox(width: 10),
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    badgeText!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                      color: Color(0xFFB45309),
+                      decoration: TextDecoration.none,
+                    ),
+                  ),
+                ),
+              ),
+            ] else
+              const Spacer(),
+            if (badgeText != null) const Spacer(),
+            if (trailingText != null) ...[
+              Text(
+                trailingText!,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: Color(0xFF6B7280),
+                  decoration: TextDecoration.none,
+                ),
+              ),
+              const SizedBox(width: 4),
+            ],
+            if (showDot)
+              Container(
+                width: 7,
+                height: 7,
+                margin: const EdgeInsets.only(right: 4),
+                decoration: const BoxDecoration(
+                  color: AppColors.danger,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            const Icon(
+              CupertinoIcons.chevron_right,
+              size: 14,
+              color: Color(0xFF9CA3AF),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CleanDivider extends StatelessWidget {
+  const _CleanDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.only(left: 48, right: 16),
       child: Divider(
         height: 1,
-        color: AppColors.textSecondary(isDark).withValues(alpha: 0.12),
+        color: Color(0xFFF1F5F9),
       ),
     );
   }

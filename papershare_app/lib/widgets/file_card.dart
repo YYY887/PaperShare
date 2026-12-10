@@ -33,9 +33,9 @@ class FileCard extends StatelessWidget {
           border: Border.all(color: AppColors.cardBorder(isDark), width: 1),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.14 : 0.045),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
+              color: Colors.black.withValues(alpha: isDark ? 0.14 : 0.03),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
             ),
           ],
         ),
@@ -88,7 +88,7 @@ class FileCard extends StatelessWidget {
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.primary.withValues(alpha: 0.12),
+                              color: const Color(0xFFF1F5F9),
                               borderRadius:
                                   BorderRadius.circular(AppRadius.chip),
                             ),
@@ -98,7 +98,7 @@ class FileCard extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: AppText.micro(
                                 isDark,
-                                color: AppColors.primaryText(isDark),
+                                color: const Color(0xFF475569),
                               ),
                             ),
                           ),

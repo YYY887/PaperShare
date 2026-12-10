@@ -222,8 +222,8 @@ class _ProfileRecordsScreenState extends State<ProfileRecordsScreen> {
     final bottomPad = MediaQuery.paddingOf(context).bottom + 24;
 
     return GlassScaffold(
-      background: GlassBackdrop(isDark: isDark),
-      backgroundColor: AppColors.scaffoldBg(isDark),
+      background: Container(color: const Color(0xFFF6F7F9)),
+      backgroundColor: const Color(0xFFF6F7F9),
       settings: AppColors.glassSettings(isDark),
       statusBarStyle:
           isDark ? GlassStatusBarStyle.light : GlassStatusBarStyle.dark,

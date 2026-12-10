@@ -401,16 +401,16 @@ class _UploadScreenState extends State<UploadScreen> {
                       color: AppColors.cardBg(isDark),
                       borderRadius: BorderRadius.circular(AppRadius.card),
                       border: Border.all(
-                        color: AppColors.primary.withValues(alpha: 0.42),
-                        width: 1.4,
+                        color: const Color(0xFFD1D5DB),
+                        width: 1.2,
                       ),
                     ),
                     child: Column(
                       children: [
                         const Icon(
                           CupertinoIcons.cloud_upload,
-                          size: 34,
-                          color: AppColors.primary,
+                          size: 32,
+                          color: Color(0xFF374151),
                         ),
                         const SizedBox(height: AppSpacing.sm),
                         Text(
@@ -451,20 +451,20 @@ class _UploadScreenState extends State<UploadScreen> {
                         horizontal: 14,
                         vertical: 13,
                       ),
-                      prefix: Padding(
-                        padding: const EdgeInsets.only(left: 12),
+                      prefix: const Padding(
+                        padding: EdgeInsets.only(left: 12),
                         child: Icon(
                           CupertinoIcons.textformat,
                           size: 17,
-                          color: AppColors.primary.withValues(alpha: 0.75),
+                          color: Color(0xFF6B7280),
                         ),
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF6F9FC),
+                        color: const Color(0xFFF8FAFC),
                         borderRadius: BorderRadius.circular(AppRadius.input),
                         border: Border.all(
-                          color: AppColors.primary.withValues(alpha: 0.28),
-                          width: 1.2,
+                          color: const Color(0xFFE5E7EB),
+                          width: 1.1,
                         ),
                       ),
                       style: AppText.body(isDark),
@@ -495,9 +495,8 @@ class _UploadScreenState extends State<UploadScreen> {
                                   ),
                                   decoration: BoxDecoration(
                                     color: selected
-                                        ? AppColors.primary
-                                        : AppColors.primary
-                                            .withValues(alpha: 0.11),
+                                        ? const Color(0xFF111827)
+                                        : const Color(0xFFF3F4F6),
                                     borderRadius:
                                         BorderRadius.circular(AppRadius.pill),
                                   ),
@@ -561,13 +560,12 @@ class _UploadScreenState extends State<UploadScreen> {
                                 vertical: 10,
                               ),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFF6F9FC),
+                                color: const Color(0xFFF8FAFC),
                                 borderRadius:
                                     BorderRadius.circular(AppRadius.input),
                                 border: Border.all(
-                                  color:
-                                      AppColors.primary.withValues(alpha: 0.28),
-                                  width: 1.2,
+                                  color: const Color(0xFFE5E7EB),
+                                  width: 1.1,
                                 ),
                               ),
                               style: AppText.body(isDark),
@@ -613,11 +611,11 @@ class _UploadScreenState extends State<UploadScreen> {
                       textAlignVertical: TextAlignVertical.top,
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF6F9FC),
+                        color: const Color(0xFFF8FAFC),
                         borderRadius: BorderRadius.circular(AppRadius.input),
                         border: Border.all(
-                          color: AppColors.primary.withValues(alpha: 0.28),
-                          width: 1.2,
+                          color: const Color(0xFFE5E7EB),
+                          width: 1.1,
                         ),
                       ),
                       style: AppText.body(isDark),
