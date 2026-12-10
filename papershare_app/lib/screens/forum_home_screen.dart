@@ -613,42 +613,33 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
           else
             SliverPadding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, bottomPad),
-              sliver: SliverLayoutBuilder(
-                builder: (context, constraints) {
-                  final w = constraints.crossAxisExtent;
-                  final cols = w >= 860 ? 3 : (w >= 340 ? 2 : 1);
-                  final extent = cols == 1
-                      ? 250.0
-                      : (w < 460 ? 236.0 : (cols == 2 ? 276.0 : 286.0));
-                  return SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: cols,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
-                      mainAxisExtent: extent,
-                    ),
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        final file = _displayFiles[index];
-                        return FileCard(
-                          file: file,
-                          isDark: isDark,
-                          isLiked: appState.likedIds.contains(file.id),
-                          onTap: () async {
-                            await Navigator.of(context).push(
-                              CupertinoPageRoute(
-                                builder: (_) =>
-                                    FileDetailScreen(initialFile: file),
-                              ),
-                            );
-                            if (mounted) setState(() {});
-                          },
+              sliver: SliverGrid(
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  childAspectRatio: 0.72,
+                ),
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    final file = _displayFiles[index];
+                    return FileCard(
+                      file: file,
+                      isDark: isDark,
+                      isLiked: appState.likedIds.contains(file.id),
+                      onTap: () async {
+                        await Navigator.of(context).push(
+                          CupertinoPageRoute(
+                            builder: (_) =>
+                                FileDetailScreen(initialFile: file),
+                          ),
                         );
+                        if (mounted) setState(() {});
                       },
-                      childCount: _displayFiles.length,
-                    ),
-                  );
-                },
+                    );
+                  },
+                  childCount: _displayFiles.length,
+                ),
               ),
             ),
           if (_loadingMore)
