@@ -501,269 +501,273 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onHorizontalDragEnd: _switchCategoryBySwipe,
-      child: RefreshIndicator(
-        onRefresh: () => _fetchFiles(
-          refresh: true,
-          silent: _files.isNotEmpty,
-          checkCovers: true,
-        ),
-        edgeOffset: topPad,
-        child: CustomScrollView(
-          controller: widget.scrollController,
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          physics: const AlwaysScrollableScrollPhysics(
-            parent: BouncingScrollPhysics(),
-          ),
-          slivers: [
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(16, topPad + 4, 16, 0),
-              sliver: SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Search Bar using liquid_glass_widgets
-                    Focus(
-                      onFocusChange: (hasFocus) {
-                        if (mounted && _searchFocused != hasFocus) {
-                          setState(() => _searchFocused = hasFocus);
-                        }
-                      },
-                      child: GlassSearchBar(
-                        controller: _searchController,
-                        placeholder: '搜索课程资料、试卷、笔记...',
-                        useOwnLayer: true,
-                        settings: AppColors.glassSettings(isDark),
-                        onChanged: _onSearchChanged,
-                        onSubmitted: (v) {
-                          _saveSearchHistory(v);
-                          _onSearchChanged(v);
-                          FocusScope.of(context).unfocus();
-                        },
-                      ),
+      child: Column(
+        children: [
+          // Pinned Search Bar + Search History + Category Pills
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, topPad + 4, 16, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Focus(
+                  onFocusChange: (hasFocus) {
+                    if (mounted && _searchFocused != hasFocus) {
+                      setState(() => _searchFocused = hasFocus);
+                    }
+                  },
+                  child: GlassSearchBar(
+                    controller: _searchController,
+                    placeholder: '搜索课程资料、试卷、笔记...',
+                    useOwnLayer: true,
+                    settings: AppColors.glassSettings(isDark),
+                    onChanged: _onSearchChanged,
+                    onSubmitted: (v) {
+                      _saveSearchHistory(v);
+                      _onSearchChanged(v);
+                      FocusScope.of(context).unfocus();
+                    },
+                  ),
+                ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                  child: (_searchFocused && _searchHistory.isNotEmpty)
+                      ? Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: SizedBox(
+                            height: 28,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  CupertinoIcons.clock,
+                                  size: 13,
+                                  color: AppColors.textSecondary(isDark),
+                                ),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: ListView.separated(
+                                    scrollDirection: Axis.horizontal,
+                                    itemCount: _searchHistory.length,
+                                    separatorBuilder: (_, _) =>
+                                        const SizedBox(width: 6),
+                                    itemBuilder: (context, idx) {
+                                      final item = _searchHistory[idx];
+                                      return GestureDetector(
+                                        onTap: () => _applyHistoryQuery(item),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFF3F4F6),
+                                            borderRadius: BorderRadius.circular(
+                                              AppRadius.pill,
+                                            ),
+                                          ),
+                                          alignment: Alignment.center,
+                                          child: Text(
+                                            item,
+                                            style: AppText.caption(
+                                              isDark,
+                                              color:
+                                                  AppColors.textPrimary(isDark),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                                GestureDetector(
+                                  onTap: _clearSearchHistory,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                    ),
+                                    child: Text(
+                                      '清空',
+                                      style: AppText.caption(
+                                        isDark,
+                                        color: AppColors.textSecondary(isDark),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 34,
+                  child: ShaderMask(
+                    shaderCallback: (Rect bounds) {
+                      return const LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: [
+                          Colors.white,
+                          Colors.white,
+                          Colors.transparent,
+                        ],
+                        stops: [0.0, 0.90, 1.0],
+                      ).createShader(bounds);
+                    },
+                    blendMode: BlendMode.dstIn,
+                    child: ListView(
+                      controller: _categoryScrollController,
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.only(right: 18),
+                      children: [
+                        _CategoryPill(
+                          label: '推荐',
+                          icon: CupertinoIcons.sparkles,
+                          selected: _selectedCategoryId == _recommendId,
+                          isDark: isDark,
+                          onTap: () => _selectCategory(_recommendId),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        _CategoryPill(
+                          label: '全部',
+                          icon: CupertinoIcons.square_grid_2x2,
+                          selected: _selectedCategoryId == _allId,
+                          isDark: isDark,
+                          onTap: () => _selectCategory(_allId),
+                        ),
+                        ..._categories.map(
+                          (cat) => Padding(
+                            padding: const EdgeInsets.only(left: AppSpacing.sm),
+                            child: _CategoryPill(
+                              label: cat.name,
+                              selected: _selectedCategoryId == cat.id,
+                              isDark: isDark,
+                              onTap: () => _selectCategory(cat.id),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 180),
-                      curve: Curves.easeOut,
-                      child: (_searchFocused && _searchHistory.isNotEmpty)
-                          ? Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: SizedBox(
-                                height: 28,
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      CupertinoIcons.clock,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Scrollable content below pinned header
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () => _fetchFiles(
+                refresh: true,
+                silent: _files.isNotEmpty,
+                checkCovers: true,
+              ),
+              child: CustomScrollView(
+                controller: widget.scrollController,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics(),
+                ),
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (_announcements.isNotEmpty &&
+                              !_announcementDismissed) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.md,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF6F7F9),
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.input),
+                                border: Border.all(
+                                  color: const Color(0xFFE5E7EB),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    CupertinoIcons.speaker_2,
+                                    color: Color(0xFF111827),
+                                    size: 15,
+                                  ),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  Expanded(
+                                    child: GestureDetector(
+                                      onTap: () => _showAnnouncementSheet(
+                                        _announcements.first,
+                                        isDark,
+                                      ),
+                                      child: Text(
+                                        '${_announcements.first.title}：${_announcements.first.content}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppText.caption(
+                                          isDark,
+                                          color: AppColors.textPrimary(isDark),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  GestureDetector(
+                                    onTap: () => setState(
+                                      () => _announcementDismissed = true,
+                                    ),
+                                    child: Icon(
+                                      CupertinoIcons.xmark,
                                       size: 13,
                                       color: AppColors.textSecondary(isDark),
                                     ),
-                                    const SizedBox(width: 4),
-                                    Expanded(
-                                      child: ListView.separated(
-                                        scrollDirection: Axis.horizontal,
-                                        itemCount: _searchHistory.length,
-                                        separatorBuilder: (_, _) =>
-                                            const SizedBox(width: 6),
-                                        itemBuilder: (context, idx) {
-                                          final item = _searchHistory[idx];
-                                          return GestureDetector(
-                                            onTap: () =>
-                                                _applyHistoryQuery(item),
-                                            child: Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 10,
-                                                vertical: 4,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xFFF3F4F6),
-                                                borderRadius:
-                                                    BorderRadius.circular(
-                                                  AppRadius.pill,
-                                                ),
-                                              ),
-                                              alignment: Alignment.center,
-                                              child: Text(
-                                                item,
-                                                style: AppText.caption(
-                                                  isDark,
-                                                  color: AppColors.textPrimary(
-                                                    isDark,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    ),
-                                    GestureDetector(
-                                      onTap: _clearSearchHistory,
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                        ),
-                                        child: Text(
-                                          '清空',
-                                          style: AppText.caption(
-                                            isDark,
-                                            color:
-                                                AppColors.textSecondary(isDark),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                    const SizedBox(height: 12),
-
-                  // Announcement Banner (dismissible per DESIGN.md §6.2)
-                  if (_announcements.isNotEmpty &&
-                      !_announcementDismissed) ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.md,
-                        vertical: 9,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF6F7F9),
-                        borderRadius: BorderRadius.circular(AppRadius.input),
-                        border: Border.all(
-                          color: const Color(0xFFE5E7EB),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            CupertinoIcons.speaker_2,
-                            color: Color(0xFF111827),
-                            size: 15,
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Expanded(
-                            child: GestureDetector(
-                              onTap: () => _showAnnouncementSheet(
-                                _announcements.first,
-                                isDark,
-                              ),
-                              child: Text(
-                                '${_announcements.first.title}：${_announcements.first.content}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppText.caption(
-                                  isDark,
-                                  color: AppColors.textPrimary(isDark),
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 6),
-                          GestureDetector(
-                            onTap: () =>
-                                setState(() => _announcementDismissed = true),
-                            child: Icon(
-                              CupertinoIcons.xmark,
-                              size: 13,
-                              color: AppColors.textSecondary(isDark),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                  ],
-
-                  // Category pills with right-edge fade mask (DESIGN.md §6.2)
-                  SizedBox(
-                    height: 34,
-                    child: ShaderMask(
-                      shaderCallback: (Rect bounds) {
-                        return const LinearGradient(
-                          begin: Alignment.centerLeft,
-                          end: Alignment.centerRight,
-                          colors: [
-                            Colors.white,
-                            Colors.white,
-                            Colors.transparent,
+                            const SizedBox(height: AppSpacing.md),
                           ],
-                          stops: [0.0, 0.90, 1.0],
-                        ).createShader(bounds);
-                      },
-                      blendMode: BlendMode.dstIn,
-                      child: ListView(
-                        controller: _categoryScrollController,
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.only(right: 18),
-                        children: [
-                          _CategoryPill(
-                            label: '推荐',
-                            icon: CupertinoIcons.sparkles,
-                            selected: _selectedCategoryId == _recommendId,
-                            isDark: isDark,
-                            onTap: () => _selectCategory(_recommendId),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          _CategoryPill(
-                            label: '全部',
-                            icon: CupertinoIcons.square_grid_2x2,
-                            selected: _selectedCategoryId == _allId,
-                            isDark: isDark,
-                            onTap: () => _selectCategory(_allId),
-                          ),
-                          ..._categories.map(
-                            (cat) => Padding(
-                              padding: const EdgeInsets.only(left: AppSpacing.sm),
-                              child: _CategoryPill(
-                                label: cat.name,
-                                selected: _selectedCategoryId == cat.id,
-                                isDark: isDark,
-                                onTap: () => _selectCategory(cat.id),
+                          Row(
+                            children: [
+                              Text(
+                                '共 ${_displayFiles.length} 份资料',
+                                style: AppText.caption(isDark),
                               ),
-                            ),
+                              const Spacer(),
+                              _SortChip(
+                                label: '默认',
+                                active: _sortMode == 0,
+                                isDark: isDark,
+                                onTap: () => setState(() => _sortMode = 0),
+                              ),
+                              const SizedBox(width: 6),
+                              _SortChip(
+                                label: '热门下载',
+                                active: _sortMode == 1,
+                                isDark: isDark,
+                                onTap: () => setState(() => _sortMode = 1),
+                              ),
+                              const SizedBox(width: 6),
+                              _SortChip(
+                                label: '最多点赞',
+                                active: _sortMode == 2,
+                                isDark: isDark,
+                                onTap: () => setState(() => _sortMode = 2),
+                              ),
+                            ],
                           ),
+                          const SizedBox(height: AppSpacing.md),
                         ],
                       ),
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.md),
-                  // Compact sort & count bar
-                  Row(
-                    children: [
-                      Text(
-                        '共 ${_displayFiles.length} 份资料',
-                        style: AppText.caption(isDark),
-                      ),
-                      const Spacer(),
-                      _SortChip(
-                        label: '默认',
-                        active: _sortMode == 0,
-                        isDark: isDark,
-                        onTap: () => setState(() => _sortMode = 0),
-                      ),
-                      const SizedBox(width: 6),
-                      _SortChip(
-                        label: '热门下载',
-                        active: _sortMode == 1,
-                        isDark: isDark,
-                        onTap: () => setState(() => _sortMode = 1),
-                      ),
-                      const SizedBox(width: 6),
-                      _SortChip(
-                        label: '最多点赞',
-                        active: _sortMode == 2,
-                        isDark: isDark,
-                        onTap: () => setState(() => _sortMode = 2),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                ],
-              ),
-            ),
-          ),
 
           // Body list (Skeleton / Error / Empty / Animated 2-Col Grid)
           if (_loading)
@@ -857,12 +861,15 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
                 child: Center(child: CupertinoActivityIndicator()),
               ),
             ),
+                  ],
+                ),
+              ),
+            ),
           ],
         ),
-      ),
-    );
+      );
+    }
   }
-}
 
 class _SortChip extends StatelessWidget {
   final String label;

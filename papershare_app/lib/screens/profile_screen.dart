@@ -501,17 +501,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final topPad = MediaQuery.paddingOf(context).top + 54;
     final bottomPad = MediaQuery.paddingOf(context).bottom + 100;
 
-    return Container(
-      color: const Color(0xFFF6F7F9),
-      child: RefreshIndicator(
-        onRefresh: () async {
-          await _refreshLocalCount();
-          if (appState.isLoggedIn) {
-            await appState.refreshMe();
-          }
-        },
-        edgeOffset: topPad,
-        child: ListView(
+    return RefreshIndicator(
+      onRefresh: () async {
+        await _refreshLocalCount();
+        if (appState.isLoggedIn) {
+          await appState.refreshMe();
+        }
+      },
+      edgeOffset: topPad,
+      child: ListView(
           controller: widget.scrollController,
           physics: const AlwaysScrollableScrollPhysics(
             parent: BouncingScrollPhysics(),
@@ -828,7 +826,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 }
@@ -844,6 +841,9 @@ class _CleanCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: const Color(0xFFE5E7EB).withValues(alpha: 0.9),
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.025),

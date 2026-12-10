@@ -245,8 +245,7 @@ class _UploadScreenState extends State<UploadScreen> {
     final bottomPad = MediaQuery.paddingOf(context).bottom + 96;
 
     if (!appState.isLoggedIn) {
-      return Container(
-        color: const Color(0xFFF6F7F9),
+      return Padding(
         padding: EdgeInsets.fromLTRB(20, topPad + 24, 20, bottomPad),
         child: Center(
           child: Container(
@@ -254,6 +253,16 @@ class _UploadScreenState extends State<UploadScreen> {
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: const Color(0xFFE5E7EB).withValues(alpha: 0.9),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.03),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
+                ),
+              ],
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -327,12 +336,10 @@ class _UploadScreenState extends State<UploadScreen> {
         (_pickedFile?.name.toLowerCase().endsWith('.pdf') ?? false);
 
     return RepaintBoundary(
-      child: Container(
-        color: const Color(0xFFF6F7F9),
-        child: SingleChildScrollView(
-          controller: widget.scrollController,
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: EdgeInsets.fromLTRB(16, topPad, 16, bottomPad),
+      child: SingleChildScrollView(
+        controller: widget.scrollController,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: EdgeInsets.fromLTRB(16, topPad + 6, 16, bottomPad),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
@@ -368,8 +375,11 @@ class _UploadScreenState extends State<UploadScreen> {
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: Colors.white.withValues(alpha: 0.9),
                             borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: const Color(0xFFE5E7EB),
+                            ),
                           ),
                           child: Text(
                             '今日剩余 $_quotaRemaining/$_quotaLimit',
@@ -397,6 +407,16 @@ class _UploadScreenState extends State<UploadScreen> {
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: const Color(0xFFE5E7EB).withValues(alpha: 0.9),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.03),
+                          blurRadius: 10,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
                     child: (_pickedFile != null && _pickedFile!.path != null)
                         ? Row(
@@ -515,6 +535,16 @@ class _UploadScreenState extends State<UploadScreen> {
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: const Color(0xFFE5E7EB).withValues(alpha: 0.9),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.03),
+                        blurRadius: 10,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -770,7 +800,6 @@ class _UploadScreenState extends State<UploadScreen> {
           ),
         ),
       ),
-    ),
     );
   }
 }
