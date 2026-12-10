@@ -57,7 +57,7 @@ jobs:
             exit 0
           fi
           if [ "${{ github.event_name }}" = "push" ]; then
-            CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null | grep -E '^papershare_app/(lib|assets|android|test|pubspec\.)' || true)
+            CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null | grep -E '^(papershare_app/(lib|assets|android|test|pubspec\.)|\.github/workflows/flutter-android\.yml)' || true)
             if [ -z "$CHANGED" ]; then
               echo "无 Android 相关代码改动，跳过打包"
               echo "should_build=false" >> "$GITHUB_OUTPUT"
@@ -149,7 +149,7 @@ jobs:
             exit 0
           fi
           if [ "${{ github.event_name }}" = "push" ]; then
-            CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null | grep -E '^papershare_app/(lib|assets|android|test|pubspec\.)' || true)
+            CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null | grep -E '^(papershare_app/(lib|assets|android|test|pubspec\.)|\.github/workflows/flutter-android\.yml)' || true)
             if [ -z "$CHANGED" ]; then
               echo "无 Android 相关代码改动，跳过打包"
               echo "should_build=false" >> "$GITHUB_OUTPUT"
@@ -173,10 +173,13 @@ jobs:
       - name: 安装依赖
         run: flutter pub get
 
-      - name: 适配 Linux CI 环境配置
+      - name: 适配 Linux CI 环境配置与接受 SDK 协议
         run: |
           sed -i '/^org\.gradle\.java\.home=/d' android/gradle.properties
-          sed -i 's/-Xmx8G/-Xmx3G/g; s/-XX:MaxMetaspaceSize=4G/-XX:MaxMetaspaceSize=1G/g' android/gradle.properties
+          sed -i 's/-Xmx8G/-Xmx2G/g; s/-XX:MaxMetaspaceSize=4G/-XX:MaxMetaspaceSize=768m/g' android/gradle.properties
+          echo "org.gradle.daemon=false" >> android/gradle.properties
+          echo "org.gradle.workers.max=2" >> android/gradle.properties
+          yes | flutter doctor --android-licenses >/dev/null 2>&1 || true
 
       - name: 构建通用版与 arm64 Release APK
         run: |
