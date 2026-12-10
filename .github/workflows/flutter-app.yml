@@ -274,6 +274,13 @@ jobs:
       (needs.build-android.result == 'success' || needs.build-ios.result == 'success')
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout 代码以生成中文更新日志
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 30
+          fetch-tags: true
+          clean: false
+
       - name: 下载 Android 产物
         if: needs.build-android.result == 'success'
         uses: actions/download-artifact@v4
@@ -287,12 +294,6 @@ jobs:
         with:
           name: papershare-ios-${{ needs.verify.outputs.version }}
           path: release-all
-
-      - name: Checkout 代码以生成中文更新日志
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 30
-          fetch-tags: true
 
       - name: 生成中文更新日志
         id: notes
