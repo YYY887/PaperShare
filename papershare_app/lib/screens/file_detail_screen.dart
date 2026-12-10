@@ -746,8 +746,25 @@ class _AnimatedDownloadButtonState extends State<_AnimatedDownloadButton>
         ? widget.progress.clamp(0.06, 1.0)
         : (widget.receivedBytes > 0 ? 0.35 : 0.12);
 
-    return SizedBox(
+    return Container(
       height: 48,
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: (widget.downloading || widget.isDownloaded)
+              ? AppColors.emerald.withValues(alpha: 0.48)
+              : const Color(0xFFD1D5DB),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(24),
         child: Stack(

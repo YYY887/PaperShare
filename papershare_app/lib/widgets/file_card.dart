@@ -22,7 +22,7 @@ class FileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ext = file.extensionLabel;
-    final badgeColor = ext == 'PDF' ? AppColors.danger : AppColors.primary;
+    const badgeColor = Color(0xFF374151);
 
     return GestureDetector(
       onTap: onTap,

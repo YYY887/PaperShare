@@ -1,10 +1,12 @@
 import 'dart:io';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:open_filex/open_filex.dart';
 import '../core/api_client.dart';
+import '../core/constants.dart';
 import '../core/formatters.dart';
 import '../core/local_downloads.dart';
 import '../models/file_item.dart';
@@ -29,7 +31,6 @@ class _ProfileRecordsScreenState extends State<ProfileRecordsScreen> {
   String? _error;
 
   List<LocalDownloadEntry> _localDownloads = [];
-  List<DownloadRecordItem> _downloads = [];
   List<FileItem> _files = [];
   List<PointRecordItem> _points = [];
 
@@ -62,13 +63,6 @@ class _ProfileRecordsScreenState extends State<ProfileRecordsScreen> {
       switch (widget.kind) {
         case ProfileRecordKind.downloads:
           _localDownloads = await LocalDownloads.getAll();
-          final resp = await ApiClient.instance.dio.get('/files/downloads');
-          if (resp.data is List && mounted) {
-            _downloads = (resp.data as List)
-                .whereType<Map<String, dynamic>>()
-                .map(DownloadRecordItem.fromJson)
-                .toList();
-          }
           break;
         case ProfileRecordKind.uploads:
           final resp = await ApiClient.instance.dio.get('/files/my');
@@ -264,13 +258,13 @@ class _ProfileRecordsScreenState extends State<ProfileRecordsScreen> {
     }
 
     if (widget.kind == ProfileRecordKind.downloads) {
-      if (_localDownloads.isEmpty && _downloads.isEmpty) {
+      if (_localDownloads.isEmpty) {
         return ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
             SizedBox(
               height: 420,
-              child: StateView.empty(isDark: isDark, message: '暂无下载记录'),
+              child: StateView.empty(isDark: isDark, message: '暂无本地下载文件'),
             ),
           ],
         );
@@ -287,85 +281,64 @@ class _ProfileRecordsScreenState extends State<ProfileRecordsScreen> {
           bottomPad,
         ),
         children: [
-          if (_localDownloads.isNotEmpty) ...[
-            Row(
-              children: [
-                Text(
-                  '共 ${_localDownloads.length} 个本地文件 · ${Formatters.fileSize(totalBytes)}',
-                  style: AppText.caption(isDark),
-                ),
-                const Spacer(),
-                GestureDetector(
-                  onTap: _clearAllLocalFiles,
-                  child: Text(
-                    '清理',
-                    style: AppText.caption(
-                      isDark,
-                      color: AppColors.danger,
-                      weight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            ..._localDownloads.map(
-              (entry) => Dismissible(
-                key: ValueKey(entry.localPath),
-                direction: DismissDirection.endToStart,
-                background: Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.only(right: 18),
-                  alignment: Alignment.centerRight,
-                  decoration: BoxDecoration(
+          Row(
+            children: [
+              Text(
+                '共 ${_localDownloads.length} 个本地文件 · ${Formatters.fileSize(totalBytes)}',
+                style: AppText.caption(isDark),
+              ),
+              const Spacer(),
+              GestureDetector(
+                onTap: _clearAllLocalFiles,
+                child: Text(
+                  '清理',
+                  style: AppText.caption(
+                    isDark,
                     color: AppColors.danger,
-                    borderRadius: BorderRadius.circular(AppRadius.card),
+                    weight: FontWeight.w600,
                   ),
-                  child: const Icon(
-                    CupertinoIcons.trash,
-                    color: Colors.white,
-                  ),
-                ),
-                onDismissed: (_) => _deleteLocalFile(entry),
-                child: _LocalDownloadCard(
-                  entry: entry,
-                  isDark: isDark,
-                  onOpen: () => _openLocalFile(entry),
-                  onMore: () => _showFileActions(entry),
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+              childAspectRatio: 0.72,
             ),
-            const SizedBox(height: AppSpacing.md),
-          ],
-          if (_downloads.isNotEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: Text('云端下载记录', style: AppText.caption(isDark)),
-            ),
-            ..._downloads.map(
-              (d) => GestureDetector(
-                onTap: () => Navigator.of(context).push(
-                  CupertinoPageRoute(
-                    builder: (_) => FileDetailScreen(
-                      initialFile: FileItem(
-                        id: d.fileId,
-                        name: d.fileName,
-                        fileType: d.fileType,
-                        category: d.category,
+            itemCount: _localDownloads.length,
+            itemBuilder: (context, index) {
+              final entry = _localDownloads[index];
+              return _LocalDownloadGridCard(
+                entry: entry,
+                isDark: isDark,
+                onTap: () {
+                  if (entry.fileId > 0) {
+                    Navigator.of(context).push(
+                      CupertinoPageRoute(
+                        builder: (_) => FileDetailScreen(
+                          initialFile: FileItem(
+                            id: entry.fileId,
+                            name: entry.fileName,
+                            fileSize: entry.fileSize,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                ),
-                child: _RecordCard(
-                  title: d.fileName,
-                  subtitle:
-                      '${d.category ?? '未分类'} · ${Formatters.relativeDate(d.createdAt)}',
-                  trailing: d.pointsCost > 0 ? '-${d.pointsCost} 积分' : '免费',
-                  isDark: isDark,
-                ),
-              ),
-            ),
-          ],
+                    );
+                  } else {
+                    _openLocalFile(entry);
+                  }
+                },
+                onMore: () => _showFileActions(entry),
+              );
+            },
+          ),
         ],
       );
     }
@@ -469,56 +442,64 @@ class _ProfileRecordsScreenState extends State<ProfileRecordsScreen> {
   }
 }
 
-class _LocalDownloadCard extends StatelessWidget {
+class _LocalDownloadGridCard extends StatelessWidget {
   final LocalDownloadEntry entry;
   final bool isDark;
-  final VoidCallback onOpen;
+  final VoidCallback onTap;
   final VoidCallback onMore;
 
-  const _LocalDownloadCard({
+  const _LocalDownloadGridCard({
     required this.entry,
     required this.isDark,
-    required this.onOpen,
+    required this.onTap,
     required this.onMore,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isPdf = entry.fileName.toLowerCase().endsWith('.pdf');
-    final formatColor = isPdf ? AppColors.danger : AppColors.primary;
+    final ext = entry.fileName.contains('.')
+        ? entry.fileName.split('.').last.toUpperCase()
+        : 'FILE';
 
     return GestureDetector(
-      onTap: onOpen,
+      onTap: onTap,
+      onLongPress: onMore,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: AppSpacing.md,
-        ),
         decoration: BoxDecoration(
-          color: AppColors.cardBg(isDark),
-          borderRadius: BorderRadius.circular(AppRadius.card),
-          border: Border.all(color: AppColors.cardBorder(isDark)),
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.input),
+          border: Border.all(color: AppColors.cardBorder(isDark), width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.03),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
         ),
-        child: Row(
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: formatColor.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(AppRadius.input),
-              ),
-              child: Icon(
-                CupertinoIcons.doc_text_fill,
-                size: 19,
-                color: formatColor,
+            Expanded(
+              child: SizedBox(
+                width: double.infinity,
+                child: entry.fileId > 0
+                    ? CachedNetworkImage(
+                        imageUrl: AppConstants.fileCoverUrl(entry.fileId),
+                        fit: BoxFit.cover,
+                        alignment: Alignment.topCenter,
+                        placeholder: (_, _) => _LocalFallbackCover(ext: ext),
+                        errorWidget: (_, _, _) => _LocalFallbackCover(ext: ext),
+                      )
+                    : _LocalFallbackCover(ext: ext),
               ),
             ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 6, 9),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     entry.fileName,
@@ -526,24 +507,88 @@ class _LocalDownloadCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: AppText.headline(isDark),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${Formatters.fileSize(entry.fileSize)} · ${Formatters.relativeDate(entry.downloadedAt)}',
-                    style: AppText.caption(isDark),
+                  const SizedBox(height: 5),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(AppRadius.chip),
+                        ),
+                        child: Text(
+                          Formatters.fileSize(entry.fileSize),
+                          style: AppText.micro(
+                            isDark,
+                            color: const Color(0xFF475569),
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      GestureDetector(
+                        onTap: onMore,
+                        behavior: HitTestBehavior.opaque,
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 2,
+                          ),
+                          child: Icon(
+                            CupertinoIcons.ellipsis,
+                            size: 16,
+                            color: Color(0xFF6B7280),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
-            Semantics(
-              label: '更多操作',
-              child: CupertinoButton(
-                padding: const EdgeInsets.all(8),
-                onPressed: onMore,
-                child: Icon(
-                  CupertinoIcons.ellipsis,
-                  size: 18,
-                  color: AppColors.textSecondary(isDark),
-                ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LocalFallbackCover extends StatelessWidget {
+  final String ext;
+
+  const _LocalFallbackCover({required this.ext});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFFF8FAFC),
+            Color(0xFFF1F5F9),
+          ],
+        ),
+      ),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              CupertinoIcons.doc_text_fill,
+              color: Color(0xFF475569),
+              size: 30,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              ext,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF475569),
               ),
             ),
           ],

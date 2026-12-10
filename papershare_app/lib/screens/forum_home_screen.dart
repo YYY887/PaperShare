@@ -37,6 +37,7 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
   List<String> _searchHistory = [];
 
   int _selectedCategoryId = _recommendId;
+  int _slideDirection = 1;
   int _sortMode = 0; // 0: 默认, 1: 最多下载, 2: 最多点赞
   String _searchQuery = '';
   bool _loading = true;
@@ -276,17 +277,22 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
   }
 
   void _selectCategory(int categoryId) {
+    final ids = _orderedCategoryIds;
+    final oldIdx = ids.indexOf(_selectedCategoryId);
+    final newIdx = ids.indexOf(categoryId);
     final cached = AppStateScope.of(context).getCachedFiles(categoryId);
     setState(() {
+      if (oldIdx >= 0 && newIdx >= 0 && newIdx != oldIdx) {
+        _slideDirection = newIdx > oldIdx ? 1 : -1;
+      }
       _selectedCategoryId = categoryId;
       if (cached != null && _searchQuery.trim().isEmpty) {
         _files = List.of(cached);
         _loading = false;
       }
     });
-    final idx = _orderedCategoryIds.indexOf(categoryId);
-    if (idx >= 0 && _categoryScrollController.hasClients) {
-      final targetOffset = (idx * 76.0 - 60.0).clamp(
+    if (newIdx >= 0 && _categoryScrollController.hasClients) {
+      final targetOffset = (newIdx * 76.0 - 60.0).clamp(
         0.0,
         _categoryScrollController.position.maxScrollExtent,
       );
@@ -533,8 +539,7 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
                                         vertical: 4,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: AppColors.primary
-                                            .withValues(alpha: 0.08),
+                                        color: const Color(0xFFF3F4F6),
                                         borderRadius: BorderRadius.circular(
                                           AppRadius.pill,
                                         ),
@@ -581,19 +586,17 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
                         vertical: 9,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(
-                          alpha: isDark ? 0.18 : 0.09,
-                        ),
+                        color: const Color(0xFFF6F7F9),
                         borderRadius: BorderRadius.circular(AppRadius.input),
                         border: Border.all(
-                          color: AppColors.primary.withValues(alpha: 0.22),
+                          color: const Color(0xFFE5E7EB),
                         ),
                       ),
                       child: Row(
                         children: [
-                          Icon(
-                            CupertinoIcons.speaker_2_fill,
-                            color: AppColors.primaryText(isDark),
+                          const Icon(
+                            CupertinoIcons.speaker_2,
+                            color: Color(0xFF111827),
                             size: 15,
                           ),
                           const SizedBox(width: AppSpacing.sm),
@@ -719,61 +722,88 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
             ),
           ),
 
-          // Body list (Skeleton / Error / Empty / 2-Col Grid)
+          // Body list (Skeleton / Error / Empty / Animated 2-Col Grid)
           if (_loading)
             SliverPadding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, bottomPad),
               sliver: ForumSkeletonGrid(isDark: isDark),
             )
-          else if (_error != null)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: StateView.error(
-                isDark: isDark,
-                message: _error!,
-                onRetry: () => _fetchFiles(refresh: true),
-              ),
-            )
-          else if (_files.isEmpty)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: StateView.empty(
-                isDark: isDark,
-                message: '暂无匹配的资料',
-              ),
-            )
           else
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(16, 0, 16, bottomPad),
-              sliver: SliverGrid(
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  crossAxisSpacing: 12,
-                  mainAxisSpacing: 12,
-                  childAspectRatio: 0.72,
-                ),
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) {
-                    final file = _displayFiles[index];
-                    return FileCard(
-                      file: file,
-                      isDark: isDark,
-                      isLiked: appState.likedIds.contains(file.id),
-                      onTap: () async {
-                        if (_searchQuery.trim().isNotEmpty) {
-                          _saveSearchHistory(_searchQuery);
-                        }
-                        await Navigator.of(context).push(
-                          CupertinoPageRoute(
-                            builder: (_) =>
-                                FileDetailScreen(initialFile: file),
+            SliverToBoxAdapter(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 260),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, anim) {
+                  final offsetAnim = Tween<Offset>(
+                    begin: Offset(_slideDirection * 0.14, 0),
+                    end: Offset.zero,
+                  ).animate(anim);
+                  return FadeTransition(
+                    opacity: anim,
+                    child: SlideTransition(
+                      position: offsetAnim,
+                      child: child,
+                    ),
+                  );
+                },
+                child: KeyedSubtree(
+                  key: ValueKey('cat_$_selectedCategoryId'),
+                  child: _error != null
+                      ? Padding(
+                          padding: EdgeInsets.fromLTRB(16, 40, 16, bottomPad),
+                          child: StateView.error(
+                            isDark: isDark,
+                            message: _error!,
+                            onRetry: () => _fetchFiles(refresh: true),
                           ),
-                        );
-                        if (mounted) setState(() {});
-                      },
-                    );
-                  },
-                  childCount: _displayFiles.length,
+                        )
+                      : _files.isEmpty
+                          ? Padding(
+                              padding:
+                                  EdgeInsets.fromLTRB(16, 40, 16, bottomPad),
+                              child: StateView.empty(
+                                isDark: isDark,
+                                message: '暂无匹配的资料',
+                              ),
+                            )
+                          : Padding(
+                              padding: EdgeInsets.fromLTRB(16, 0, 16, bottomPad),
+                              child: GridView.builder(
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                padding: EdgeInsets.zero,
+                                gridDelegate:
+                                    const SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 2,
+                                  crossAxisSpacing: 12,
+                                  mainAxisSpacing: 12,
+                                  childAspectRatio: 0.72,
+                                ),
+                                itemCount: _displayFiles.length,
+                                itemBuilder: (context, index) {
+                                  final file = _displayFiles[index];
+                                  return FileCard(
+                                    file: file,
+                                    isDark: isDark,
+                                    isLiked: appState.likedIds.contains(file.id),
+                                    onTap: () async {
+                                      if (_searchQuery.trim().isNotEmpty) {
+                                        _saveSearchHistory(_searchQuery);
+                                      }
+                                      await Navigator.of(context).push(
+                                        CupertinoPageRoute(
+                                          builder: (_) => FileDetailScreen(
+                                            initialFile: file,
+                                          ),
+                                        ),
+                                      );
+                                      if (mounted) setState(() {});
+                                    },
+                                  );
+                                },
+                              ),
+                            ),
                 ),
               ),
             ),
@@ -812,7 +842,7 @@ class _SortChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
         decoration: BoxDecoration(
           color: active
-              ? AppColors.accent.withValues(alpha: 0.14)
+              ? const Color(0xFFF3F4F6)
               : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
         ),
@@ -821,8 +851,8 @@ class _SortChip extends StatelessWidget {
           style: AppText.caption(
             isDark,
             color: active
-                ? AppColors.primaryText(isDark)
-                : AppColors.textSecondary(isDark),
+                ? const Color(0xFF111827)
+                : const Color(0xFF6B7280),
             weight: active ? FontWeight.w700 : FontWeight.w500,
           ),
         ),
@@ -869,8 +899,8 @@ class _CategoryPill extends StatelessWidget {
                     icon,
                     size: 13.5,
                     color: selected
-                        ? AppColors.primaryText(isDark)
-                        : AppColors.textTertiary(isDark),
+                        ? const Color(0xFF111827)
+                        : const Color(0xFF9CA3AF),
                   ),
                   const SizedBox(width: 4),
                 ],
@@ -892,7 +922,7 @@ class _CategoryPill extends StatelessWidget {
               height: 2.5,
               width: selected ? 18 : 0,
               decoration: BoxDecoration(
-                color: AppColors.primary,
+                color: const Color(0xFF111827),
                 borderRadius: BorderRadius.circular(AppRadius.pill),
               ),
             ),

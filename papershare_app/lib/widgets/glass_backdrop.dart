@@ -25,52 +25,21 @@ class GlassBackdrop extends StatelessWidget {
             top: 0,
             left: 0,
             right: 0,
-            height: 230,
+            height: 200,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    const Color(0xFFD6F2FB),
-                    const Color(0xFFEAF7FD).withValues(alpha: 0.72),
+                    const Color(0xFFF3F4F6),
                     Colors.white.withValues(alpha: 0.0),
                   ],
-                  stops: const [0.0, 0.52, 1.0],
                 ),
               ),
             ),
           ),
-          Positioned(
-            top: -50,
-            right: -40,
-            child: _GlowOrb(
-              size: 210,
-              color: const Color(0xFF2DD4BF).withValues(alpha: 0.14),
-            ),
-          ),
         ],
-      ),
-    );
-  }
-}
-
-class _GlowOrb extends StatelessWidget {
-  final double size;
-  final Color color;
-
-  const _GlowOrb({required this.size, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: RadialGradient(
-          colors: [color, color.withValues(alpha: 0)],
-        ),
       ),
     );
   }

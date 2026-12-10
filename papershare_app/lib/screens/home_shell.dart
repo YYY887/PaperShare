@@ -2,7 +2,6 @@ import 'package:flutter/cupertino.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../state/app_state.dart';
 import '../widgets/glass_backdrop.dart';
-import '../widgets/user_avatar.dart';
 import 'forum_home_screen.dart';
 import 'login_screen.dart';
 import 'profile_screen.dart';
@@ -60,14 +59,28 @@ class _HomeShellState extends State<HomeShell> {
       appBar: GlassAppBar(
         centerTitle: false,
         title: _selectedIndex == 0
-            ? ClipRRect(
-                borderRadius: BorderRadius.circular(9),
-                child: Image.asset(
-                  'assets/logo.png',
-                  width: 30,
-                  height: 30,
-                  fit: BoxFit.cover,
-                ),
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.asset(
+                      'assets/logo.png',
+                      width: 28,
+                      height: 28,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '破万卷',
+                    style: TextStyle(
+                      color: AppColors.textPrimary(isDark),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
               )
             : Text(
                 _title,
@@ -96,7 +109,7 @@ class _HomeShellState extends State<HomeShell> {
               child: const Text(
                 '登录',
                 style: TextStyle(
-                  color: AppColors.loginGreen,
+                  color: Color(0xFF111827),
                   fontWeight: FontWeight.w700,
                   fontSize: 12.5,
                 ),
@@ -105,34 +118,29 @@ class _HomeShellState extends State<HomeShell> {
           else
             GlassButton.custom(
               onTap: () => setState(() => _selectedIndex = 2),
-              width: 86,
+              width: 78,
               height: 34,
               shape: const LiquidRoundedSuperellipse(borderRadius: 17),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    UserAvatar(
-                      avatar: appState.user?.avatar ?? '',
-                      username: appState.user?.username ?? '',
-                      size: 20,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(
+                    CupertinoIcons.sparkles,
+                    size: 13,
+                    color: Color(0xFF111827),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${appState.user?.points ?? 0}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppColors.textPrimary(isDark),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
                     ),
-                    const SizedBox(width: 5),
-                    Flexible(
-                      child: Text(
-                        '${appState.user?.points ?? 0}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: AppColors.textPrimary(isDark),
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
         ],
@@ -141,40 +149,45 @@ class _HomeShellState extends State<HomeShell> {
         selectedIndex: _selectedIndex,
         onTabSelected: (index) => setState(() => _selectedIndex = index),
         scrollController: _scrollControllers[_selectedIndex],
-        selectedIconColor: AppColors.accent,
-        selectedLabelColor: AppColors.accent,
-        unselectedIconColor: AppColors.textSecondary(isDark),
-        unselectedLabelColor: AppColors.textSecondary(isDark),
+        selectedIconColor: const Color(0xFF111827),
+        selectedLabelColor: const Color(0xFF111827),
+        unselectedIconColor: const Color(0xFF6B7280),
+        unselectedLabelColor: const Color(0xFF6B7280),
         tabs: const [
           GlassTab(
-            icon: Icon(CupertinoIcons.book_fill),
+            icon: Icon(CupertinoIcons.book),
             label: '资料库',
           ),
           GlassTab(
-            icon: Icon(CupertinoIcons.cloud_upload_fill),
+            icon: Icon(CupertinoIcons.cloud_upload),
             label: '上传',
           ),
           GlassTab(
-            icon: Icon(CupertinoIcons.person_crop_circle_fill),
+            icon: Icon(CupertinoIcons.person),
             label: '我的',
           ),
         ],
       ),
       body: SizedBox.expand(
-        child: switch (_selectedIndex) {
-          0 => ForumHomeScreen(
-              key: const ValueKey('tab_forum'),
-              scrollController: _scrollControllers[0],
-            ),
-          1 => UploadScreen(
-              key: const ValueKey('tab_upload'),
-              scrollController: _scrollControllers[1],
-            ),
-          _ => ProfileScreen(
-              key: const ValueKey('tab_profile'),
-              scrollController: _scrollControllers[2],
-            ),
-        },
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          child: switch (_selectedIndex) {
+            0 => ForumHomeScreen(
+                key: const ValueKey('tab_forum'),
+                scrollController: _scrollControllers[0],
+              ),
+            1 => UploadScreen(
+                key: const ValueKey('tab_upload'),
+                scrollController: _scrollControllers[1],
+              ),
+            _ => ProfileScreen(
+                key: const ValueKey('tab_profile'),
+                scrollController: _scrollControllers[2],
+              ),
+          },
+        ),
       ),
     );
   }
