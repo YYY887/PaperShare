@@ -9,6 +9,7 @@ import '../models/file_item.dart';
 import '../state/app_state.dart';
 import '../widgets/file_card.dart';
 import '../widgets/glass_backdrop.dart';
+import '../widgets/state_view.dart';
 import 'file_detail_screen.dart';
 
 class ForumHomeScreen extends StatefulWidget {
@@ -37,6 +38,7 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
   bool _loading = true;
   bool _loadingMore = false;
   bool _hasMore = true;
+  bool _announcementDismissed = false;
   String? _error;
 
   bool _initializedFromCache = false;
@@ -424,102 +426,122 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Announcement Banner
-                  if (_announcements.isNotEmpty) ...[
-                    GestureDetector(
-                      onTap: () =>
-                          _showAnnouncementSheet(_announcements.first, isDark),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
+                  // Announcement Banner (dismissible per DESIGN.md §6.2)
+                  if (_announcements.isNotEmpty &&
+                      !_announcementDismissed) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(
+                          alpha: isDark ? 0.18 : 0.09,
                         ),
-                        decoration: BoxDecoration(
-                          color: AppColors.accent.withValues(
-                            alpha: isDark ? 0.22 : 0.10,
-                          ),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: AppColors.accent.withValues(alpha: 0.25),
-                          ),
+                        borderRadius: BorderRadius.circular(AppRadius.input),
+                        border: Border.all(
+                          color: AppColors.primary.withValues(alpha: 0.22),
                         ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              CupertinoIcons.speaker_2_fill,
-                              color: AppColors.accent,
-                              size: 16,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            CupertinoIcons.speaker_2_fill,
+                            color: AppColors.primaryText(isDark),
+                            size: 15,
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () => _showAnnouncementSheet(
+                                _announcements.first,
+                                isDark,
+                              ),
                               child: Text(
                                 '${_announcements.first.title}：${_announcements.first.content}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
+                                style: AppText.caption(
+                                  isDark,
                                   color: AppColors.textPrimary(isDark),
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ),
-                            Icon(
-                              CupertinoIcons.chevron_right,
-                              size: 14,
+                          ),
+                          const SizedBox(width: 6),
+                          GestureDetector(
+                            onTap: () =>
+                                setState(() => _announcementDismissed = true),
+                            child: Icon(
+                              CupertinoIcons.xmark,
+                              size: 13,
                               color: AppColors.textSecondary(isDark),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: AppSpacing.md),
                   ],
 
-                  // Category pills using GlassToggle.button
+                  // Category pills with right-edge fade mask (DESIGN.md §6.2)
                   SizedBox(
                     height: 34,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      children: [
-                        _CategoryPill(
-                          label: '推荐',
-                          icon: CupertinoIcons.sparkles,
-                          selected: _selectedCategoryId == _recommendId,
-                          isDark: isDark,
-                          onTap: () => _selectCategory(_recommendId),
-                        ),
-                        const SizedBox(width: 8),
-                        _CategoryPill(
-                          label: '全部',
-                          icon: CupertinoIcons.square_grid_2x2,
-                          selected: _selectedCategoryId == _allId,
-                          isDark: isDark,
-                          onTap: () => _selectCategory(_allId),
-                        ),
-                        ..._categories.map(
-                          (cat) => Padding(
-                            padding: const EdgeInsets.only(left: 8),
-                            child: _CategoryPill(
-                              label: cat.name,
-                              selected: _selectedCategoryId == cat.id,
-                              isDark: isDark,
-                              onTap: () => _selectCategory(cat.id),
+                    child: ShaderMask(
+                      shaderCallback: (Rect bounds) {
+                        return const LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [
+                            Colors.white,
+                            Colors.white,
+                            Colors.transparent,
+                          ],
+                          stops: [0.0, 0.90, 1.0],
+                        ).createShader(bounds);
+                      },
+                      blendMode: BlendMode.dstIn,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.only(right: 18),
+                        children: [
+                          _CategoryPill(
+                            label: '推荐',
+                            icon: CupertinoIcons.sparkles,
+                            selected: _selectedCategoryId == _recommendId,
+                            isDark: isDark,
+                            onTap: () => _selectCategory(_recommendId),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          _CategoryPill(
+                            label: '全部',
+                            icon: CupertinoIcons.square_grid_2x2,
+                            selected: _selectedCategoryId == _allId,
+                            isDark: isDark,
+                            onTap: () => _selectCategory(_allId),
+                          ),
+                          ..._categories.map(
+                            (cat) => Padding(
+                              padding: const EdgeInsets.only(left: AppSpacing.sm),
+                              child: _CategoryPill(
+                                label: cat.name,
+                                selected: _selectedCategoryId == cat.id,
+                                isDark: isDark,
+                                onTap: () => _selectCategory(cat.id),
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: AppSpacing.md),
                   // Compact sort & count bar
                   Row(
                     children: [
                       Text(
                         '共 ${_displayFiles.length} 份资料',
-                        style: TextStyle(
-                          color: AppColors.textSecondary(isDark),
-                          fontSize: 11.5,
-                        ),
+                        style: AppText.caption(isDark),
                       ),
                       const Spacer(),
                       _SortChip(
@@ -544,70 +566,33 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: AppSpacing.md),
                 ],
               ),
             ),
           ),
 
-          // Body list
+          // Body list (Skeleton / Error / Empty / 2-Col Grid)
           if (_loading)
-            const SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(child: CupertinoActivityIndicator(radius: 14)),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, bottomPad),
+              sliver: ForumSkeletonGrid(isDark: isDark),
             )
           else if (_error != null)
             SliverFillRemaining(
               hasScrollBody: false,
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      CupertinoIcons.wifi_exclamationmark,
-                      size: 42,
-                      color: AppColors.textSecondary(isDark),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      _error!,
-                      style: TextStyle(color: AppColors.textSecondary(isDark)),
-                    ),
-                    const SizedBox(height: 12),
-                    CupertinoButton.filled(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 8,
-                      ),
-                      onPressed: () => _fetchFiles(refresh: true),
-                      child: const Text('重试'),
-                    ),
-                  ],
-                ),
+              child: StateView.error(
+                isDark: isDark,
+                message: _error!,
+                onRetry: () => _fetchFiles(refresh: true),
               ),
             )
           else if (_files.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      CupertinoIcons.doc_text_search,
-                      size: 46,
-                      color: AppColors.textSecondary(isDark),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      '暂无匹配的资料',
-                      style: TextStyle(
-                        color: AppColors.textSecondary(isDark),
-                        fontSize: 15,
-                      ),
-                    ),
-                  ],
-                ),
+              child: StateView.empty(
+                isDark: isDark,
+                message: '暂无匹配的资料',
               ),
             )
           else
@@ -682,10 +667,12 @@ class _SortChip extends StatelessWidget {
         ),
         child: Text(
           label,
-          style: TextStyle(
-            color: active ? AppColors.accent : AppColors.textSecondary(isDark),
-            fontSize: 11.5,
-            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+          style: AppText.caption(
+            isDark,
+            color: active
+                ? AppColors.primaryText(isDark)
+                : AppColors.textSecondary(isDark),
+            weight: active ? FontWeight.w700 : FontWeight.w500,
           ),
         ),
       ),
@@ -710,24 +697,57 @@ class _CategoryPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GlassToggle.button(
-      value: selected,
-      onChanged: (_) => onTap(),
-      label: label,
-      icon: icon != null
-          ? Icon(
-              icon,
-              size: 14,
-              color: selected
-                  ? AppColors.accent
-                  : AppColors.textPrimary(isDark),
-            )
-          : null,
-      useOwnLayer: true,
-      settings: AppColors.glassSettings(isDark),
-      activeColor: AppColors.accent.withValues(alpha: 0.28),
-      height: 33,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+    final textColor = selected
+        ? AppColors.textPrimary(isDark)
+        : AppColors.textSecondary(isDark);
+
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  Icon(
+                    icon,
+                    size: 13.5,
+                    color: selected
+                        ? AppColors.primaryText(isDark)
+                        : AppColors.textTertiary(isDark),
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: selected ? 14.5 : 13.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    decoration: TextDecoration.none,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              height: 2.5,
+              width: selected ? 18 : 0,
+              decoration: BoxDecoration(
+                color: AppColors.primary,
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

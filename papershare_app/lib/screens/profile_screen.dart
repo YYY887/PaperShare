@@ -26,6 +26,7 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _signingIn = false;
   bool _checkingUpdate = false;
+  bool _hasUpdate = false;
   int _localCount = 0;
 
   @override
@@ -72,12 +73,56 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _refreshLocalCount();
   }
 
+  void _showThemePicker(AppState appState, bool isDark) {
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: const Text('外观模式'),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () {
+              appState.setThemeMode(ThemeMode.system);
+              Navigator.pop(ctx);
+            },
+            child: Text(
+              appState.themeMode == ThemeMode.system ? '✓ 跟随系统' : '跟随系统',
+            ),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              appState.setThemeMode(ThemeMode.light);
+              Navigator.pop(ctx);
+            },
+            child: Text(
+              appState.themeMode == ThemeMode.light ? '✓ 浅色模式' : '浅色模式',
+            ),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              appState.setThemeMode(ThemeMode.dark);
+              Navigator.pop(ctx);
+            },
+            child: Text(
+              appState.themeMode == ThemeMode.dark ? '✓ 深色模式（浅灰黑）' : '深色模式（浅灰黑）',
+            ),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('取消'),
+        ),
+      ),
+    );
+  }
+
   bool _isNewerVersion(String remoteTag, String current) {
     final cleanRemote =
         remoteTag.replaceFirst(RegExp(r'^(app-)?v'), '').split('-').first;
     final cleanCurr = current.replaceFirst(RegExp(r'^v'), '').split('-').first;
-    final rParts = cleanRemote.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-    final cParts = cleanCurr.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    final rParts =
+        cleanRemote.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    final cParts =
+        cleanCurr.split('.').map((e) => int.tryParse(e) ?? 0).toList();
     final len = rParts.length > cParts.length ? rParts.length : cParts.length;
     for (int i = 0; i < len; i++) {
       final r = i < rParts.length ? rParts[i] : 0;
@@ -105,7 +150,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
 
       Map<String, dynamic>? latestAppRelease;
-      for (final item in (resp.data as List).whereType<Map<String, dynamic>>()) {
+      for (final item
+          in (resp.data as List).whereType<Map<String, dynamic>>()) {
         final tag = item['tag_name']?.toString() ?? '';
         final assets = item['assets'] as List? ?? [];
         final hasApk = assets.any(
@@ -120,12 +166,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
 
       if (latestAppRelease == null) {
-        if (mounted) showAppToast(context, '当前已是最新版本 v${AppConstants.appVersion}');
+        if (mounted) {
+          showAppToast(context, '当前已是最新版本 v${AppConstants.appVersion}');
+        }
         return;
       }
 
       final tagName = latestAppRelease['tag_name']?.toString() ?? '';
-      final notes = latestAppRelease['body']?.toString().trim() ?? '包含体验优化与问题修复';
+      final notes =
+          latestAppRelease['body']?.toString().trim() ?? '包含体验优化与问题修复';
       final assets = (latestAppRelease['assets'] as List? ?? [])
           .whereType<Map<String, dynamic>>()
           .toList();
@@ -139,18 +188,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
         }
       }
       apkAsset ??= assets.cast<Map<String, dynamic>?>().firstWhere(
-            (a) => a?['name']?.toString().toLowerCase().endsWith('.apk') ?? false,
+            (a) =>
+                a?['name']?.toString().toLowerCase().endsWith('.apk') ?? false,
             orElse: () => null,
           );
 
       if (!_isNewerVersion(tagName, AppConstants.appVersion)) {
         if (mounted) {
+          setState(() => _hasUpdate = false);
           showAppToast(context, '当前已是最新版本 v${AppConstants.appVersion}');
         }
         return;
       }
 
       if (!mounted) return;
+      setState(() => _hasUpdate = true);
       final downloadUrl = apkAsset?['browser_download_url']?.toString() ?? '';
       final confirm = await showCupertinoDialog<bool>(
         context: context,
@@ -181,7 +233,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           apkAsset?['name']?.toString() ?? 'papershare-update.apk',
         );
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         showAppToast(context, '检查更新失败，请稍后重试', isError: true);
       }
@@ -210,7 +262,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 children: [
                   LinearProgressIndicator(
                     value: progress > 0 ? progress : null,
-                    color: AppColors.loginGreen,
+                    color: AppColors.actionPressed,
                     backgroundColor: Colors.grey.withValues(alpha: 0.25),
                   ),
                   const SizedBox(height: 8),
@@ -267,6 +319,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  String _themeLabel(ThemeMode mode) {
+    switch (mode) {
+      case ThemeMode.system:
+        return '跟随系统';
+      case ThemeMode.light:
+        return '浅色模式';
+      case ThemeMode.dark:
+        return '深色模式';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final appState = AppStateScope.of(context);
@@ -276,6 +339,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     return RefreshIndicator(
       onRefresh: () async {
+        await _refreshLocalCount();
         if (appState.isLoggedIn) {
           await appState.refreshMe();
         }
@@ -286,7 +350,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         physics: const AlwaysScrollableScrollPhysics(
           parent: BouncingScrollPhysics(),
         ),
-        padding: EdgeInsets.fromLTRB(16, topPad + 8, 16, bottomPad),
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          topPad + AppSpacing.sm,
+          AppSpacing.lg,
+          bottomPad,
+        ),
         children: [
           Center(
             child: ConstrainedBox(
@@ -296,10 +365,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 children: [
                   if (!appState.isLoggedIn) ...[
                     Container(
-                      padding: const EdgeInsets.all(22),
+                      padding: const EdgeInsets.all(AppSpacing.xl),
                       decoration: BoxDecoration(
                         color: AppColors.cardBg(isDark),
-                        borderRadius: BorderRadius.circular(22),
+                        borderRadius: BorderRadius.circular(AppRadius.card),
                         border: Border.all(color: AppColors.cardBorder(isDark)),
                       ),
                       child: Column(
@@ -307,38 +376,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           CircleAvatar(
                             radius: 32,
                             backgroundColor:
-                                AppColors.accent.withValues(alpha: 0.14),
+                                AppColors.primary.withValues(alpha: 0.14),
                             child: const Icon(
                               CupertinoIcons.person_fill,
                               size: 30,
-                              color: AppColors.accent,
+                              color: AppColors.primary,
                             ),
                           ),
-                          const SizedBox(height: 12),
-                          Text(
-                            '游客模式',
-                            style: TextStyle(
-                              color: AppColors.textPrimary(isDark),
-                              fontSize: 17.5,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          Text('游客模式', style: AppText.title(isDark)),
                           const SizedBox(height: 6),
                           Text(
                             '当前可免登录浏览全站资料；登录后可下载完整文件、每日签到领积分、上传分享赚积分',
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: AppText.body(
+                              isDark,
                               color: AppColors.textSecondary(isDark),
-                              fontSize: 12.5,
-                              height: 1.45,
                             ),
                           ),
-                          const SizedBox(height: 18),
+                          const SizedBox(height: AppSpacing.lg),
                           SizedBox(
                             width: double.infinity,
+                            height: 48,
                             child: CupertinoButton(
-                              color: AppColors.loginGreen,
-                              borderRadius: BorderRadius.circular(14),
+                              color: AppColors.actionPressed,
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.pill),
+                              padding: EdgeInsets.zero,
                               onPressed: () {
                                 Navigator.of(context).push(
                                   CupertinoPageRoute(
@@ -351,7 +415,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 '登录 / 注册账号',
                                 style: TextStyle(
                                   color: Colors.white,
-                                  fontSize: 14,
+                                  fontSize: 15,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -360,21 +424,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
-                    _RulesCard(config: appState.publicConfig, isDark: isDark),
-                    const SizedBox(height: 14),
-                    _UpdateCard(
-                      checking: _checkingUpdate,
-                      isDark: isDark,
-                      onTap: _checkAppUpdate,
-                    ),
                   ] else ...[
-                    // Logged in User Header with real Avatar
+                    // Logged in User Header
                     Container(
-                      padding: const EdgeInsets.all(18),
+                      padding: const EdgeInsets.all(AppSpacing.lg),
                       decoration: BoxDecoration(
                         color: AppColors.cardBg(isDark),
-                        borderRadius: BorderRadius.circular(22),
+                        borderRadius: BorderRadius.circular(AppRadius.card),
                         border: Border.all(color: AppColors.cardBorder(isDark)),
                       ),
                       child: Column(
@@ -386,7 +442,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 username: appState.user!.username,
                                 size: 52,
                               ),
-                              const SizedBox(width: 14),
+                              const SizedBox(width: AppSpacing.md),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -395,104 +451,109 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       appState.user!.username,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: AppColors.textPrimary(isDark),
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.w800,
-                                      ),
+                                      style: AppText.title(isDark),
                                     ),
-                                    const SizedBox(height: 3),
+                                    const SizedBox(height: 2),
                                     Text(
                                       appState.user!.email,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: AppColors.textSecondary(isDark),
-                                        fontSize: 12,
-                                      ),
+                                      style: AppText.caption(isDark),
                                     ),
                                   ],
                                 ),
                               ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 11,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.amber.withValues(alpha: 0.16),
-                                  borderRadius: BorderRadius.circular(11),
-                                ),
-                                child: Row(
-                                  children: [
-                                    const Icon(
-                                      CupertinoIcons.sparkles,
-                                      size: 13,
-                                      color: AppColors.amber,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      '${appState.user!.points} 积分',
-                                      style: const TextStyle(
-                                        color: AppColors.amber,
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 12.5,
+                              GestureDetector(
+                                onTap: () =>
+                                    _openRecords(ProfileRecordKind.points),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        AppColors.warning.withValues(alpha: 0.16),
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.input),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        CupertinoIcons.sparkles,
+                                        size: 13,
+                                        color: AppColors.warning,
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '${appState.user!.points} 积分',
+                                        style: AppText.caption(
+                                          isDark,
+                                          color: AppColors.warning,
+                                          weight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: AppSpacing.lg),
                           Row(
                             children: [
                               Expanded(
-                                child: CupertinoButton(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 10,
-                                  ),
-                                  borderRadius: BorderRadius.circular(13),
-                                  color: appState.signedToday
-                                      ? AppColors.emerald.withValues(alpha: 0.18)
-                                      : AppColors.accent,
-                                  onPressed: appState.signedToday
-                                      ? null
-                                      : _handleSignIn,
-                                  child: Text(
-                                    appState.signedToday
-                                        ? '今日已签到 ✓'
-                                        : '每日签到 (+${appState.publicConfig.signInPoints}积分)',
-                                    style: TextStyle(
-                                      color: appState.signedToday
-                                          ? AppColors.emerald
-                                          : Colors.white,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13,
+                                child: SizedBox(
+                                  height: 44,
+                                  child: CupertinoButton(
+                                    padding: EdgeInsets.zero,
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.pill),
+                                    color: appState.signedToday
+                                        ? AppColors.success
+                                            .withValues(alpha: 0.16)
+                                        : AppColors.actionPressed,
+                                    onPressed: appState.signedToday
+                                        ? null
+                                        : _handleSignIn,
+                                    child: Text(
+                                      appState.signedToday
+                                          ? '今日已签到 ✓'
+                                          : '每日签到 (+${appState.publicConfig.signInPoints}积分)',
+                                      style: TextStyle(
+                                        color: appState.signedToday
+                                            ? AppColors.actionPressed
+                                            : Colors.white,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13.5,
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                               const SizedBox(width: 10),
-                              CupertinoButton(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 10,
-                                ),
-                                borderRadius: BorderRadius.circular(13),
-                                color: AppColors.rose.withValues(alpha: 0.14),
-                                onPressed: () async {
-                                  await appState.logout();
-                                  if (context.mounted) {
-                                    showAppToast(context, '已退出登录');
-                                  }
-                                },
-                                child: const Text(
-                                  '退出',
-                                  style: TextStyle(
-                                    color: AppColors.rose,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13,
+                              SizedBox(
+                                height: 44,
+                                child: CupertinoButton(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                  ),
+                                  borderRadius:
+                                      BorderRadius.circular(AppRadius.pill),
+                                  color: AppColors.danger.withValues(alpha: 0.14),
+                                  onPressed: () async {
+                                    await appState.logout();
+                                    if (context.mounted) {
+                                      showAppToast(context, '已退出登录');
+                                    }
+                                  },
+                                  child: const Text(
+                                    '退出',
+                                    style: TextStyle(
+                                      color: AppColors.danger,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -501,23 +562,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
 
-                    // Dedicated Menu Entries
+                    const SizedBox(height: AppSpacing.lg),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4, bottom: 6),
+                      child: Text('我的内容', style: AppText.caption(isDark)),
+                    ),
                     Container(
                       decoration: BoxDecoration(
                         color: AppColors.cardBg(isDark),
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(AppRadius.card),
                         border: Border.all(color: AppColors.cardBorder(isDark)),
                       ),
                       child: Column(
                         children: [
                           _MenuTile(
                             icon: CupertinoIcons.arrow_down_circle_fill,
-                            iconColor: AppColors.accent,
+                            iconColor: AppColors.primary,
                             title: '我的下载',
                             subtitle: _localCount > 0
-                                ? '本地已缓存 $_localCount 个文件（支持预览与导出）'
+                                ? '本地已缓存 $_localCount 个文件'
                                 : '查看已下载的资料记录',
                             isDark: isDark,
                             onTap: () =>
@@ -526,7 +590,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           _MenuDivider(isDark: isDark),
                           _MenuTile(
                             icon: CupertinoIcons.cloud_upload_fill,
-                            iconColor: AppColors.emerald,
+                            iconColor: AppColors.success,
                             title: '我的上传',
                             subtitle: '查看上传资料的审核状态',
                             isDark: isDark,
@@ -535,7 +599,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           _MenuDivider(isDark: isDark),
                           _MenuTile(
                             icon: CupertinoIcons.heart_fill,
-                            iconColor: AppColors.rose,
+                            iconColor: AppColors.danger,
                             title: '我的收藏',
                             subtitle: '查看点赞收藏的资料',
                             isDark: isDark,
@@ -545,7 +609,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           _MenuDivider(isDark: isDark),
                           _MenuTile(
                             icon: CupertinoIcons.sparkles,
-                            iconColor: AppColors.amber,
+                            iconColor: AppColors.warning,
                             title: '积分明细',
                             subtitle: '查看签到、下载与上传积分变动',
                             isDark: isDark,
@@ -554,15 +618,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
-                    _RulesCard(config: appState.publicConfig, isDark: isDark),
-                    const SizedBox(height: 14),
-                    _UpdateCard(
-                      checking: _checkingUpdate,
-                      isDark: isDark,
-                      onTap: _checkAppUpdate,
-                    ),
                   ],
+
+                  const SizedBox(height: AppSpacing.lg),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4, bottom: 6),
+                    child: Text('应用', style: AppText.caption(isDark)),
+                  ),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.cardBg(isDark),
+                      borderRadius: BorderRadius.circular(AppRadius.card),
+                      border: Border.all(color: AppColors.cardBorder(isDark)),
+                    ),
+                    child: Column(
+                      children: [
+                        _MenuTile(
+                          icon: CupertinoIcons.paintbrush_fill,
+                          iconColor: AppColors.primary,
+                          title: '外观模式',
+                          subtitle: _themeLabel(appState.themeMode),
+                          isDark: isDark,
+                          onTap: () => _showThemePicker(appState, isDark),
+                        ),
+                        _MenuDivider(isDark: isDark),
+                        _MenuTile(
+                          icon: CupertinoIcons.arrow_down_doc_fill,
+                          iconColor: AppColors.actionPressed,
+                          title: '检查更新',
+                          subtitle: _checkingUpdate
+                              ? '正在检查最新版本...'
+                              : '当前版本 v${AppConstants.appVersion}',
+                          showDot: _hasUpdate,
+                          isDark: isDark,
+                          onTap: _checkAppUpdate,
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: AppSpacing.lg),
+                  _RulesCard(config: appState.publicConfig, isDark: isDark),
                 ],
               ),
             ),
@@ -578,6 +674,7 @@ class _MenuTile extends StatelessWidget {
   final Color iconColor;
   final String title;
   final String subtitle;
+  final bool showDot;
   final bool isDark;
   final VoidCallback onTap;
 
@@ -586,6 +683,7 @@ class _MenuTile extends StatelessWidget {
     required this.iconColor,
     required this.title,
     required this.subtitle,
+    this.showDot = false,
     required this.isDark,
     required this.onTap,
   });
@@ -594,9 +692,12 @@ class _MenuTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(AppRadius.card),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.md,
+        ),
         child: Row(
           children: [
             Container(
@@ -604,38 +705,35 @@ class _MenuTile extends StatelessWidget {
               height: 34,
               decoration: BoxDecoration(
                 color: iconColor.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(AppRadius.chip),
               ),
               child: Icon(icon, size: 18, color: iconColor),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: AppSpacing.md),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      color: AppColors.textPrimary(isDark),
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                  Text(title, style: AppText.headline(isDark)),
                   const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      color: AppColors.textSecondary(isDark),
-                      fontSize: 11.5,
-                    ),
-                  ),
+                  Text(subtitle, style: AppText.caption(isDark)),
                 ],
               ),
             ),
+            if (showDot)
+              Container(
+                width: 8,
+                height: 8,
+                margin: const EdgeInsets.only(right: 6),
+                decoration: const BoxDecoration(
+                  color: AppColors.danger,
+                  shape: BoxShape.circle,
+                ),
+              ),
             Icon(
               CupertinoIcons.chevron_right,
               size: 15,
-              color: AppColors.textSecondary(isDark),
+              color: AppColors.textTertiary(isDark),
             ),
           ],
         ),
@@ -661,39 +759,6 @@ class _MenuDivider extends StatelessWidget {
   }
 }
 
-class _UpdateCard extends StatelessWidget {
-  final bool checking;
-  final bool isDark;
-  final VoidCallback onTap;
-
-  const _UpdateCard({
-    required this.checking,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.cardBg(isDark),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.cardBorder(isDark)),
-      ),
-      child: _MenuTile(
-        icon: CupertinoIcons.arrow_down_doc_fill,
-        iconColor: AppColors.loginGreen,
-        title: '检查更新',
-        subtitle: checking
-            ? '正在检查最新版本...'
-            : '当前版本 v${AppConstants.appVersion}',
-        isDark: isDark,
-        onTap: onTap,
-      ),
-    );
-  }
-}
-
 class _RulesCard extends StatelessWidget {
   final PublicConfig config;
   final bool isDark;
@@ -703,24 +768,17 @@ class _RulesCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
         color: AppColors.cardBg(isDark),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(AppRadius.card),
         border: Border.all(color: AppColors.cardBorder(isDark)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '平台积分规则',
-            style: TextStyle(
-              color: AppColors.textPrimary(isDark),
-              fontSize: 14.5,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 8),
+          Text('平台积分规则', style: AppText.headline(isDark)),
+          const SizedBox(height: AppSpacing.sm),
           _ruleRow('每日签到奖励', '+${config.signInPoints} 积分', isDark),
           _ruleRow('上传资料通过审核', '+${config.uploadReward} 积分', isDark),
           _ruleRow(
@@ -739,20 +797,14 @@ class _RulesCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
-          Text(
-            left,
-            style: TextStyle(
-              color: AppColors.textSecondary(isDark),
-              fontSize: 12.5,
-            ),
-          ),
+          Text(left, style: AppText.caption(isDark)),
           const Spacer(),
           Text(
             right,
-            style: const TextStyle(
-              color: AppColors.accent,
-              fontWeight: FontWeight.w700,
-              fontSize: 12.5,
+            style: AppText.caption(
+              isDark,
+              color: AppColors.primaryText(isDark),
+              weight: FontWeight.w700,
             ),
           ),
         ],

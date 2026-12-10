@@ -211,10 +211,10 @@ class _UploadScreenState extends State<UploadScreen> {
         padding: EdgeInsets.fromLTRB(20, topPad + 24, 20, bottomPad),
         child: Center(
           child: Container(
-            padding: const EdgeInsets.all(22),
+            padding: const EdgeInsets.all(AppSpacing.xl),
             decoration: BoxDecoration(
               color: AppColors.cardBg(isDark),
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(AppRadius.card),
               border: Border.all(color: AppColors.cardBorder(isDark)),
             ),
             child: Column(
@@ -223,33 +223,27 @@ class _UploadScreenState extends State<UploadScreen> {
                 const Icon(
                   CupertinoIcons.cloud_upload_fill,
                   size: 42,
-                  color: AppColors.accent,
+                  color: AppColors.primary,
                 ),
-                const SizedBox(height: 12),
-                Text(
-                  '登录后上传资料',
-                  style: TextStyle(
-                    color: AppColors.textPrimary(isDark),
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+                const SizedBox(height: AppSpacing.md),
+                Text('登录后上传资料', style: AppText.title(isDark)),
                 const SizedBox(height: 6),
                 Text(
                   '分享 PDF / Word 学习资料，审核通过即可获得 ${appState.publicConfig.uploadReward} 积分奖励！',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: AppText.body(
+                    isDark,
                     color: AppColors.textSecondary(isDark),
-                    fontSize: 12.5,
-                    height: 1.5,
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: AppSpacing.lg),
                 SizedBox(
                   width: double.infinity,
+                  height: 48,
                   child: CupertinoButton(
-                    color: AppColors.loginGreen,
-                    borderRadius: BorderRadius.circular(14),
+                    color: AppColors.actionPressed,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    padding: EdgeInsets.zero,
                     onPressed: () {
                       Navigator.of(context).push(
                         CupertinoPageRoute(
@@ -262,7 +256,7 @@ class _UploadScreenState extends State<UploadScreen> {
                       '立即登录 / 注册',
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 14,
+                        fontSize: 15,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -275,296 +269,364 @@ class _UploadScreenState extends State<UploadScreen> {
       );
     }
 
+    final isPdf =
+        (_pickedFile?.name.toLowerCase().endsWith('.pdf') ?? false);
+    final fileColor = isPdf ? AppColors.danger : AppColors.primary;
+
     return SingleChildScrollView(
       controller: widget.scrollController,
-      padding: EdgeInsets.fromLTRB(16, topPad + 6, 16, bottomPad),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        topPad + 6,
+        AppSpacing.lg,
+        bottomPad,
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '上传分享资料',
-                style: TextStyle(
-                  color: AppColors.textPrimary(isDark),
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const Spacer(),
-              if (_quotaRemaining != null && _quotaLimit != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.accent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    '今日剩余 $_quotaRemaining/$_quotaLimit 次',
-                    style: const TextStyle(
-                      color: AppColors.accent,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '仅支持 .pdf / .doc / .docx 格式，审核通过奖励 ${appState.publicConfig.uploadReward} 积分',
-            style: TextStyle(
-              color: AppColors.textSecondary(isDark),
-              fontSize: 12,
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          GestureDetector(
-            onTap: _pickFile,
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
-              decoration: BoxDecoration(
-                color: AppColors.cardBg(isDark),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: AppColors.accent.withValues(alpha: 0.45),
-                  width: 1.4,
-                ),
-              ),
-              child: Column(
+              Row(
                 children: [
-                  Icon(
-                    _pickedFile != null
-                        ? CupertinoIcons.doc_checkmark_fill
-                        : CupertinoIcons.cloud_upload,
-                    size: 34,
-                    color: _pickedFile != null
-                        ? AppColors.emerald
-                        : AppColors.accent,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _pickedFile?.name ?? '点击选择 PDF 或 Word 文档',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: AppColors.textPrimary(isDark),
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13.5,
-                    ),
-                  ),
-                  if (_pickedFile?.path != null) ...[
-                    const SizedBox(height: 4),
+                  Text('上传分享资料', style: AppText.title(isDark)),
+                  const Spacer(),
+                  if (_quotaRemaining != null && _quotaLimit != null)
                     Text(
-                      Formatters.fileSize(
-                        File(_pickedFile!.path!).lengthSync(),
-                      ),
-                      style: TextStyle(
-                        color: AppColors.textSecondary(isDark),
-                        fontSize: 11.5,
+                      '今日额度 $_quotaRemaining/$_quotaLimit',
+                      style: AppText.caption(
+                        isDark,
+                        color: AppColors.primaryText(isDark),
+                        weight: FontWeight.w600,
                       ),
                     ),
-                  ],
                 ],
               ),
-            ),
-          ),
-          const SizedBox(height: 14),
+              const SizedBox(height: 6),
+              if (_quotaRemaining != null &&
+                  _quotaLimit != null &&
+                  _quotaLimit! > 0) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.chip),
+                  child: LinearProgressIndicator(
+                    value: (_quotaRemaining! / _quotaLimit!).clamp(0.0, 1.0),
+                    minHeight: 4,
+                    color: AppColors.primary,
+                    backgroundColor: AppColors.primary.withValues(alpha: 0.15),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+              Text(
+                '仅支持 .pdf / .doc / .docx 格式，审核通过奖励 ${appState.publicConfig.uploadReward} 积分',
+                style: AppText.caption(isDark),
+              ),
+              const SizedBox(height: AppSpacing.md),
 
-          Container(
-            padding: const EdgeInsets.all(15),
-            decoration: BoxDecoration(
-              color: AppColors.cardBg(isDark),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppColors.cardBorder(isDark)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '资料标题',
-                  style: TextStyle(
-                    color: AppColors.textPrimary(isDark),
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12.5,
-                  ),
-                ),
-                const SizedBox(height: 7),
-                CupertinoTextField(
-                  controller: _nameCtrl,
-                  placeholder: '例如：高数期末复习笔记（含历年真题）',
-                  padding: const EdgeInsets.all(11),
+              // Selected file card or picker dropzone (DESIGN.md §6.4)
+              if (_pickedFile != null && _pickedFile!.path != null)
+                Container(
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: isDark
-                        ? Colors.black.withValues(alpha: 0.25)
-                        : Colors.white.withValues(alpha: 0.8),
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  style: TextStyle(
-                    color: AppColors.textPrimary(isDark),
-                    fontSize: 13.5,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Text(
-                      '所属科目分类',
-                      style: TextStyle(
-                        color: AppColors.textPrimary(isDark),
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12.5,
-                      ),
+                    color: AppColors.cardBg(isDark),
+                    borderRadius: BorderRadius.circular(AppRadius.card),
+                    border: Border.all(
+                      color: AppColors.action.withValues(alpha: 0.45),
                     ),
-                    const Spacer(),
-                    GestureDetector(
-                      onTap: () => setState(
-                        () => _creatingCategory = !_creatingCategory,
-                      ),
-                      child: const Text(
-                        '+ 新建分类',
-                        style: TextStyle(
-                          color: AppColors.accent,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (_creatingCategory) ...[
-                  const SizedBox(height: 8),
-                  Row(
+                  ),
+                  child: Row(
                     children: [
-                      Expanded(
-                        child: CupertinoTextField(
-                          controller: _newCatCtrl,
-                          placeholder: '输入新科目名称...',
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? Colors.black.withValues(alpha: 0.25)
-                                : Colors.white.withValues(alpha: 0.8),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          style: TextStyle(
-                            color: AppColors.textPrimary(isDark),
-                            fontSize: 13,
-                          ),
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: fileColor.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(AppRadius.input),
+                        ),
+                        child: Icon(
+                          CupertinoIcons.doc_text_fill,
+                          color: fileColor,
+                          size: 22,
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _pickedFile!.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.headline(isDark),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              Formatters.fileSize(
+                                File(_pickedFile!.path!).lengthSync(),
+                              ),
+                              style: AppText.caption(isDark),
+                            ),
+                          ],
+                        ),
+                      ),
                       CupertinoButton(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,
-                          vertical: 8,
+                          vertical: 6,
                         ),
-                        color: AppColors.accent,
-                        borderRadius: BorderRadius.circular(10),
-                        onPressed: _savingCategory ? null : _createCategory,
-                        child: const Text(
-                          '保存',
-                          style: TextStyle(color: Colors.white, fontSize: 12.5),
+                        onPressed: _pickFile,
+                        child: Text(
+                          '更换',
+                          style: AppText.caption(
+                            isDark,
+                            color: AppColors.primaryText(isDark),
+                            weight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
                   ),
-                ],
-                const SizedBox(height: 8),
-                if (_categories.isNotEmpty)
-                  Wrap(
-                    spacing: 7,
-                    runSpacing: 7,
-                    children: _categories.map((c) {
-                      final selected = _selectedCategoryId == c.id;
-                      return GestureDetector(
-                        onTap: () => setState(() => _selectedCategoryId = c.id),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 11,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: selected
-                                ? AppColors.accent
-                                : AppColors.accent.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(9),
-                          ),
-                          child: Text(
-                            c.name,
-                            style: TextStyle(
-                              color: selected
-                                  ? Colors.white
-                                  : AppColors.textPrimary(isDark),
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                const SizedBox(height: 12),
-                Text(
-                  '资料简介（可选）',
-                  style: TextStyle(
-                    color: AppColors.textPrimary(isDark),
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12.5,
-                  ),
-                ),
-                const SizedBox(height: 7),
-                CupertinoTextField(
-                  controller: _descCtrl,
-                  placeholder: '简单介绍适用课程、老师或内容亮点...',
-                  maxLines: 3,
-                  padding: const EdgeInsets.all(11),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? Colors.black.withValues(alpha: 0.25)
-                        : Colors.white.withValues(alpha: 0.8),
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  style: TextStyle(
-                    color: AppColors.textPrimary(isDark),
-                    fontSize: 13.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: CupertinoButton.filled(
-              borderRadius: BorderRadius.circular(14),
-              padding: const EdgeInsets.symmetric(vertical: 13),
-              onPressed: _uploading ? null : _submitUpload,
-              child: _uploading
-                  ? Text(
-                      _uploadProgress >= 0.99
-                          ? '服务器处理中，请稍候...'
-                          : '上传中 ${(_uploadProgress * 100).toInt()}%...',
-                      style: const TextStyle(fontSize: 14),
-                    )
-                  : const Text(
-                      '确认上传并提交审核',
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
+                )
+              else
+                GestureDetector(
+                  onTap: _pickFile,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 24,
+                      horizontal: AppSpacing.lg,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.cardBg(isDark),
+                      borderRadius: BorderRadius.circular(AppRadius.card),
+                      border: Border.all(
+                        color: AppColors.primary.withValues(alpha: 0.42),
+                        width: 1.4,
                       ),
                     ),
-            ),
+                    child: Column(
+                      children: [
+                        const Icon(
+                          CupertinoIcons.cloud_upload,
+                          size: 34,
+                          color: AppColors.primary,
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          '点击选择 PDF 或 Word 文档',
+                          textAlign: TextAlign.center,
+                          style: AppText.headline(isDark),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+              const SizedBox(height: AppSpacing.md),
+
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                decoration: BoxDecoration(
+                  color: AppColors.cardBg(isDark),
+                  borderRadius: BorderRadius.circular(AppRadius.card),
+                  border: Border.all(color: AppColors.cardBorder(isDark)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '资料标题',
+                      style: AppText.body(isDark, weight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    CupertinoTextField(
+                      controller: _nameCtrl,
+                      placeholder: '例如：高数期末复习笔记（含历年真题）',
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.black.withValues(alpha: 0.25)
+                            : Colors.white.withValues(alpha: 0.85),
+                        borderRadius: BorderRadius.circular(AppRadius.input),
+                      ),
+                      style: AppText.body(isDark),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      '所属科目分类',
+                      style: AppText.body(isDark, weight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    // Horizontal pills + "+ 新建" at the end (DESIGN.md §6.4)
+                    SizedBox(
+                      height: 34,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        children: [
+                          ..._categories.map((c) {
+                            final selected = _selectedCategoryId == c.id;
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: GestureDetector(
+                                onTap: () =>
+                                    setState(() => _selectedCategoryId = c.id),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: selected
+                                        ? AppColors.primary
+                                        : AppColors.primary
+                                            .withValues(alpha: 0.11),
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.pill),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    c.name,
+                                    style: AppText.caption(
+                                      isDark,
+                                      color: selected
+                                          ? Colors.white
+                                          : AppColors.textPrimary(isDark),
+                                      weight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }),
+                          GestureDetector(
+                            onTap: () => setState(
+                              () => _creatingCategory = !_creatingCategory,
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.action.withValues(alpha: 0.12),
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.pill),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                '+ 新建',
+                                style: AppText.caption(
+                                  isDark,
+                                  color: AppColors.actionPressed,
+                                  weight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_creatingCategory) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: CupertinoTextField(
+                              controller: _newCatCtrl,
+                              placeholder: '输入新科目名称...',
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? Colors.black.withValues(alpha: 0.25)
+                                    : Colors.white.withValues(alpha: 0.85),
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.input),
+                              ),
+                              style: AppText.body(isDark),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          CupertinoButton(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            color: AppColors.actionPressed,
+                            borderRadius:
+                                BorderRadius.circular(AppRadius.input),
+                            onPressed: _savingCategory ? null : _createCategory,
+                            child: const Text(
+                              '保存',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      '资料简介（可选）',
+                      style: AppText.body(isDark, weight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    CupertinoTextField(
+                      controller: _descCtrl,
+                      placeholder: '简单介绍适用课程、老师或内容亮点...',
+                      maxLines: 3,
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.black.withValues(alpha: 0.25)
+                            : Colors.white.withValues(alpha: 0.85),
+                        borderRadius: BorderRadius.circular(AppRadius.input),
+                      ),
+                      style: AppText.body(isDark),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: AppSpacing.lg),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: CupertinoButton(
+                  color: AppColors.actionPressed,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  padding: EdgeInsets.zero,
+                  onPressed: _uploading ? null : _submitUpload,
+                  child: _uploading
+                      ? Text(
+                          _uploadProgress >= 0.99
+                              ? '服务器处理中，请稍候...'
+                              : '上传中 ${(_uploadProgress * 100).toInt()}%...',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        )
+                      : const Text(
+                          '确认上传并提交审核',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

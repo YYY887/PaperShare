@@ -28,7 +28,7 @@ class _SplashScreenState extends State<SplashScreen>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1150),
+      duration: const Duration(milliseconds: 900),
     );
 
     _logoScale = Tween<double>(begin: 0.72, end: 1.0).animate(
@@ -72,7 +72,7 @@ class _SplashScreenState extends State<SplashScreen>
   Future<void> _proceedWhenReady() async {
     await Future.wait([
       widget.initFuture,
-      Future<void>.delayed(const Duration(milliseconds: 1350)),
+      Future<void>.delayed(const Duration(milliseconds: 950)),
     ]);
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
@@ -103,8 +103,7 @@ class _SplashScreenState extends State<SplashScreen>
     final isDark = AppStateScope.of(context).isDark;
 
     return Scaffold(
-      backgroundColor:
-          isDark ? const Color(0xFF1E1F24) : const Color(0xFFEEF4FF),
+      backgroundColor: AppColors.scaffoldBg(isDark),
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -181,20 +180,14 @@ class _SplashScreenState extends State<SplashScreen>
                           children: [
                             Text(
                               'PaperShare · 破万卷',
-                              style: TextStyle(
-                                color: AppColors.textPrimary(isDark),
-                                fontSize: 22,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.4,
-                              ),
+                              style: AppText.display(isDark),
                             ),
                             const SizedBox(height: 6),
                             Text(
                               '高校学习资料共享社区',
-                              style: TextStyle(
+                              style: AppText.body(
+                                isDark,
                                 color: AppColors.textSecondary(isDark),
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
                               ),
                             ),
                           ],

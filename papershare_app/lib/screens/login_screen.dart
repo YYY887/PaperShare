@@ -19,6 +19,8 @@ class _LoginScreenState extends State<LoginScreen> {
   // 0: 密码登录, 1: 验证码登录, 2: 注册账号, 3: 重置密码
   int _mode = 0;
   bool _loading = false;
+  bool _agreed = true;
+  bool _obscurePassword = true;
   int _countdown = 0;
   Timer? _timer;
 
@@ -70,6 +72,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _submit() async {
     if (_loading) return;
+    if (!_agreed) {
+      showAppToast(context, '请先勾选同意《用户协议与隐私政策》', isError: true);
+      return;
+    }
+
     final appState = AppStateScope.of(context);
     setState(() => _loading = true);
 
@@ -128,50 +135,56 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = AppStateScope.of(context).isDark;
-    final topPad = MediaQuery.paddingOf(context).top + 56;
+    final topPad = MediaQuery.paddingOf(context).top + 54;
 
     return GlassScaffold(
       background: GlassBackdrop(isDark: isDark),
-      backgroundColor:
-          isDark ? const Color(0xFF1E1F24) : const Color(0xFFEEF4FF),
+      backgroundColor: AppColors.scaffoldBg(isDark),
       settings: AppColors.glassSettings(isDark),
       statusBarStyle:
           isDark ? GlassStatusBarStyle.light : GlassStatusBarStyle.dark,
       appBar: GlassAppBar(
-        leading: GlassIconButton(
-          size: 36,
-          shape: GlassIconButtonShape.circle,
-          icon: Icon(
-            CupertinoIcons.xmark,
-            color: AppColors.textPrimary(isDark),
-            size: 17,
+        leading: Semantics(
+          label: '关闭',
+          child: GlassIconButton(
+            size: 36,
+            shape: GlassIconButtonShape.circle,
+            icon: Icon(
+              CupertinoIcons.xmark,
+              color: AppColors.textPrimary(isDark),
+              size: 17,
+            ),
+            onPressed: () => Navigator.pop(context, false),
           ),
-          onPressed: () => Navigator.pop(context, false),
         ),
         title: const SizedBox.shrink(),
       ),
       body: Center(
         child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(24, topPad, 24, 32),
+          padding: EdgeInsets.fromLTRB(
+            AppSpacing.xl,
+            topPad,
+            AppSpacing.xl,
+            AppSpacing.xl,
+          ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 400),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // QQ / Boss直聘 style centered brand header
                 Center(
                   child: Container(
                     width: 68,
                     height: 68,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: BorderRadius.circular(AppRadius.card),
                       boxShadow: [
                         BoxShadow(
                           color: Colors.black.withValues(
-                            alpha: isDark ? 0.35 : 0.10,
+                            alpha: isDark ? 0.25 : 0.08,
                           ),
-                          blurRadius: 20,
-                          offset: const Offset(0, 8),
+                          blurRadius: 18,
+                          offset: const Offset(0, 6),
                         ),
                       ],
                     ),
@@ -180,7 +193,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       'assets/logo.png',
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) => Container(
-                        color: AppColors.accent,
+                        color: AppColors.primary,
                         child: const Icon(
                           CupertinoIcons.book_fill,
                           color: Colors.white,
@@ -196,24 +209,16 @@ class _LoginScreenState extends State<LoginScreen> {
                       ? '注册破万卷账号'
                       : (_mode == 3 ? '重置登录密码' : 'PaperShare · 破万卷'),
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: AppColors.textPrimary(isDark),
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: AppText.display(isDark),
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 4),
                 Text(
                   widget.promptMessage ?? '高校学习资料共享社区',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: AppColors.textSecondary(isDark),
-                    fontSize: 12.5,
-                  ),
+                  style: AppText.caption(isDark),
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: AppSpacing.xl),
 
-                // Clean pill inputs (QQ / Boss style)
                 if (_mode == 0 || _mode == 2) ...[
                   _PillField(
                     controller: _usernameCtrl,
@@ -221,7 +226,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     icon: CupertinoIcons.person,
                     isDark: isDark,
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: AppSpacing.md),
                 ],
                 if (_mode == 1 || _mode == 2 || _mode == 3) ...[
                   _PillField(
@@ -231,7 +236,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     keyboardType: TextInputType.emailAddress,
                     isDark: isDark,
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: AppSpacing.md),
                   Row(
                     children: [
                       Expanded(
@@ -249,26 +254,26 @@ class _LoginScreenState extends State<LoginScreen> {
                         child: CupertinoButton(
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           color: _countdown > 0
-                              ? AppColors.textSecondary(isDark)
+                              ? AppColors.textTertiary(isDark)
                                   .withValues(alpha: 0.25)
-                              : AppColors.accent.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(24),
+                              : AppColors.primary.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
                           onPressed: _countdown > 0 ? null : _sendCode,
                           child: Text(
                             _countdown > 0 ? '${_countdown}s' : '获取验证码',
-                            style: TextStyle(
+                            style: AppText.body(
+                              isDark,
                               color: _countdown > 0
-                                  ? AppColors.textSecondary(isDark)
-                                  : AppColors.accent,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                                  ? AppColors.textTertiary(isDark)
+                                  : AppColors.primaryText(isDark),
+                              weight: FontWeight.w600,
                             ),
                           ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: AppSpacing.md),
                 ],
                 if (_mode == 0 || _mode == 2 || _mode == 3)
                   _PillField(
@@ -277,18 +282,58 @@ class _LoginScreenState extends State<LoginScreen> {
                         ? '设置新密码（至少6位）'
                         : (_mode == 2 ? '设置密码（至少6位）' : '请输入登录密码'),
                     icon: CupertinoIcons.lock,
-                    obscureText: true,
+                    obscureText: _obscurePassword,
                     isDark: isDark,
+                    suffix: GestureDetector(
+                      onTap: () =>
+                          setState(() => _obscurePassword = !_obscurePassword),
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 14),
+                        child: Icon(
+                          _obscurePassword
+                              ? CupertinoIcons.eye
+                              : CupertinoIcons.eye_slash,
+                          size: 17,
+                          color: AppColors.textTertiary(isDark),
+                        ),
+                      ),
+                    ),
                   ),
 
-                const SizedBox(height: 22),
+                const SizedBox(height: AppSpacing.md),
 
-                // Primary CTA Pill Button (Green)
+                // Agreement checkbox (DESIGN.md §6.6)
+                GestureDetector(
+                  onTap: () => setState(() => _agreed = !_agreed),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        _agreed
+                            ? CupertinoIcons.checkmark_circle_fill
+                            : CupertinoIcons.circle,
+                        size: 16,
+                        color: _agreed
+                            ? AppColors.actionPressed
+                            : AppColors.textTertiary(isDark),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '我已阅读并同意《用户协议与隐私政策》',
+                        style: AppText.caption(isDark),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: AppSpacing.lg),
+
+                // Primary CTA Pill Button (actionPressed green for WCAG contrast)
                 SizedBox(
                   height: 48,
                   child: CupertinoButton(
-                    color: AppColors.loginGreen,
-                    borderRadius: BorderRadius.circular(24),
+                    color: AppColors.actionPressed,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
                     padding: EdgeInsets.zero,
                     onPressed: _loading ? null : _submit,
                     child: _loading
@@ -306,9 +351,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
 
-                const SizedBox(height: 20),
+                const SizedBox(height: AppSpacing.lg),
 
-                // Bottom mode switch links (QQ / Boss style)
                 Wrap(
                   alignment: WrapAlignment.center,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -351,13 +395,14 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
-class _PillField extends StatelessWidget {
+class _PillField extends StatefulWidget {
   final TextEditingController controller;
   final String placeholder;
   final IconData icon;
   final bool obscureText;
   final TextInputType? keyboardType;
   final bool isDark;
+  final Widget? suffix;
 
   const _PillField({
     required this.controller,
@@ -366,28 +411,68 @@ class _PillField extends StatelessWidget {
     this.obscureText = false,
     this.keyboardType,
     required this.isDark,
+    this.suffix,
   });
+
+  @override
+  State<_PillField> createState() => _PillFieldState();
+}
+
+class _PillFieldState extends State<_PillField> {
+  final FocusNode _focusNode = FocusNode();
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(() {
+      if (mounted) setState(() => _focused = _focusNode.hasFocus);
+    });
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
       height: 48,
       child: CupertinoTextField(
-        controller: controller,
-        placeholder: placeholder,
-        obscureText: obscureText,
-        keyboardType: keyboardType,
+        focusNode: _focusNode,
+        controller: widget.controller,
+        placeholder: widget.placeholder,
+        placeholderStyle: AppText.body(
+          widget.isDark,
+          color: AppColors.textTertiary(widget.isDark),
+        ),
+        obscureText: widget.obscureText,
+        keyboardType: widget.keyboardType,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         prefix: Padding(
           padding: const EdgeInsets.only(left: 16),
-          child: Icon(icon, size: 17, color: AppColors.textSecondary(isDark)),
+          child: Icon(
+            widget.icon,
+            size: 17,
+            color: _focused
+                ? AppColors.primaryText(widget.isDark)
+                : AppColors.textTertiary(widget.isDark),
+          ),
         ),
+        suffix: widget.suffix,
         decoration: BoxDecoration(
-          color: AppColors.cardBg(isDark),
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: AppColors.cardBorder(isDark)),
+          color: AppColors.cardBg(widget.isDark),
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(
+            color: _focused
+                ? AppColors.primary
+                : AppColors.cardBorder(widget.isDark),
+            width: _focused ? 1.5 : 1.0,
+          ),
         ),
-        style: TextStyle(color: AppColors.textPrimary(isDark), fontSize: 14),
+        style: AppText.body(widget.isDark),
       ),
     );
   }
@@ -414,10 +499,12 @@ class _ModeLink extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         child: Text(
           label,
-          style: TextStyle(
-            color: active ? AppColors.accent : AppColors.textSecondary(isDark),
-            fontSize: 12.5,
-            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+          style: AppText.caption(
+            isDark,
+            color: active
+                ? AppColors.primaryText(isDark)
+                : AppColors.textSecondary(isDark),
+            weight: active ? FontWeight.w700 : FontWeight.w500,
           ),
         ),
       ),
@@ -434,9 +521,9 @@ class _DividerDot extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       '·',
-      style: TextStyle(
-        color: AppColors.textSecondary(isDark).withValues(alpha: 0.5),
-        fontSize: 14,
+      style: AppText.body(
+        isDark,
+        color: AppColors.textTertiary(isDark),
       ),
     );
   }

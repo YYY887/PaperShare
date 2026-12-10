@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -32,6 +33,7 @@ class _FileDetailScreenState extends State<FileDetailScreen> {
   String _downloadStage = '';
   double _downloadProgress = 0;
   int _receivedBytes = 0;
+  bool _descExpanded = false;
   LocalDownloadEntry? _localEntry;
 
   @override
@@ -237,6 +239,32 @@ class _FileDetailScreenState extends State<FileDetailScreen> {
     }
   }
 
+  Future<void> _exportLocalFile() async {
+    if (_localEntry == null) return;
+    try {
+      final f = File(_localEntry!.localPath);
+      if (!f.existsSync()) return;
+      final bytes = await f.readAsBytes();
+      final ext = _localEntry!.fileName.split('.').last.toLowerCase();
+      final mime = ext == 'pdf'
+          ? 'application/pdf'
+          : (ext == 'docx'
+              ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+              : 'application/msword');
+      final savedUri = await FilePicker.saveFile(
+        dialogTitle: '导出到本地文件夹',
+        fileName: _localEntry!.fileName,
+        bytes: bytes,
+        mimeType: mime,
+      );
+      if (savedUri != null && mounted) {
+        showAppToast(context, '已导出到本地');
+      }
+    } catch (e) {
+      if (mounted) showAppToast(context, '导出失败: $e', isError: true);
+    }
+  }
+
   void _openCoverPreview() {
     Navigator.of(context).push(
       CupertinoPageRoute(
@@ -286,29 +314,27 @@ class _FileDetailScreenState extends State<FileDetailScreen> {
 
     return GlassScaffold(
       background: GlassBackdrop(isDark: isDark),
-      backgroundColor:
-          isDark ? const Color(0xFF1E1F24) : const Color(0xFFEEF4FF),
+      backgroundColor: AppColors.scaffoldBg(isDark),
       settings: AppColors.glassSettings(isDark),
       statusBarStyle:
           isDark ? GlassStatusBarStyle.light : GlassStatusBarStyle.dark,
       appBar: GlassAppBar(
-        leading: GlassIconButton(
-          size: 36,
-          shape: GlassIconButtonShape.circle,
-          icon: Icon(
-            CupertinoIcons.back,
-            color: AppColors.textPrimary(isDark),
-            size: 18,
+        leading: Semantics(
+          label: '返回',
+          child: GlassIconButton(
+            size: 36,
+            shape: GlassIconButtonShape.circle,
+            icon: Icon(
+              CupertinoIcons.back,
+              color: AppColors.textPrimary(isDark),
+              size: 18,
+            ),
+            onPressed: () => Navigator.pop(context),
           ),
-          onPressed: () => Navigator.pop(context),
         ),
         title: Text(
           '资料详情',
-          style: TextStyle(
-            color: AppColors.textPrimary(isDark),
-            fontWeight: FontWeight.w700,
-            fontSize: 15.5,
-          ),
+          style: AppText.headline(isDark),
         ),
       ),
       // Bottom fixed bar with 3 items: 分享者头像 + 下载按钮 + 爱心
@@ -382,8 +408,30 @@ class _FileDetailScreenState extends State<FileDetailScreen> {
                   ),
                   const SizedBox(width: 10),
 
+                  // 2b. 已下载时额外提供导出按钮 (DESIGN.md §6.3)
+                  if (_localEntry != null && !_downloading) ...[
+                    Semantics(
+                      label: '导出到本地',
+                      child: GlassIconButton(
+                        size: 48,
+                        shape: GlassIconButtonShape.circle,
+                        useOwnLayer: true,
+                        settings: AppColors.glassSettings(isDark),
+                        icon: Icon(
+                          CupertinoIcons.share,
+                          color: AppColors.primaryText(isDark),
+                          size: 18,
+                        ),
+                        onPressed: _exportLocalFile,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+
                   // 3. 爱心点赞按钮
-                  GlassButton.custom(
+                  Semantics(
+                    label: '点赞收藏',
+                    child: GlassButton.custom(
                     onTap: _handleLike,
                     useOwnLayer: true,
                     settings: AppColors.glassSettings(isDark),
@@ -413,6 +461,7 @@ class _FileDetailScreenState extends State<FileDetailScreen> {
                         ),
                       ],
                     ),
+                  ),
                   ),
                 ],
               ),
@@ -467,20 +516,12 @@ class _FileDetailScreenState extends State<FileDetailScreen> {
                             const SizedBox(height: 10),
                             Text(
                               _file.name,
-                              style: TextStyle(
-                                color: AppColors.textPrimary(isDark),
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                height: 1.35,
-                              ),
+                              style: AppText.title(isDark),
                             ),
                             const SizedBox(height: 6),
                             Text(
                               '${Formatters.fileSize(_file.fileSize)} · 下载 ${_file.downloadCount} · 点赞 ${_file.likeCount}',
-                              style: TextStyle(
-                                color: AppColors.textSecondary(isDark),
-                                fontSize: 11.5,
-                              ),
+                              style: AppText.caption(isDark),
                             ),
                             if (_file.description != null &&
                                 _file.description!.trim().isNotEmpty) ...[
@@ -493,21 +534,41 @@ class _FileDetailScreenState extends State<FileDetailScreen> {
                               const SizedBox(height: 10),
                               Text(
                                 '资料简介',
-                                style: TextStyle(
+                                style: AppText.caption(
+                                  isDark,
                                   color: AppColors.textPrimary(isDark),
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
+                                  weight: FontWeight.w700,
                                 ),
                               ),
                               const SizedBox(height: 5),
                               Text(
                                 _file.description!.trim(),
-                                style: TextStyle(
+                                maxLines: _descExpanded ? null : 3,
+                                overflow: _descExpanded
+                                    ? TextOverflow.visible
+                                    : TextOverflow.ellipsis,
+                                style: AppText.body(
+                                  isDark,
                                   color: AppColors.textSecondary(isDark),
-                                  fontSize: 13,
-                                  height: 1.5,
                                 ),
                               ),
+                              if (_file.description!.trim().length > 60)
+                                GestureDetector(
+                                  onTap: () => setState(
+                                    () => _descExpanded = !_descExpanded,
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(
+                                      _descExpanded ? '收起' : '展开全文',
+                                      style: AppText.caption(
+                                        isDark,
+                                        color: AppColors.primaryText(isDark),
+                                        weight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                             ],
                           ],
                         ),
@@ -521,17 +582,15 @@ class _FileDetailScreenState extends State<FileDetailScreen> {
                         child: Container(
                           height: previewHeight,
                           decoration: BoxDecoration(
-                            color: isDark
-                                ? const Color(0xFF1C1C1E)
-                                : Colors.white,
-                            borderRadius: BorderRadius.circular(20),
+                            color: AppColors.paperSurface(isDark),
+                            borderRadius: BorderRadius.circular(AppRadius.card),
                             border: Border.all(
                               color: AppColors.cardBorder(isDark),
                             ),
                             boxShadow: [
                               BoxShadow(
                                 color: Colors.black.withValues(
-                                  alpha: isDark ? 0.30 : 0.06,
+                                  alpha: isDark ? 0.18 : 0.06,
                                 ),
                                 blurRadius: 20,
                                 offset: const Offset(0, 8),

@@ -8,7 +8,7 @@ import '../models/user.dart';
 class AppState extends ChangeNotifier {
   UserModel? _user;
   bool _initialized = false;
-  bool _isDark = false;
+  ThemeMode _themeMode = ThemeMode.system;
   bool _signedToday = false;
   Set<int> _likedIds = {};
   PublicConfig _publicConfig = const PublicConfig();
@@ -20,7 +20,13 @@ class AppState extends ChangeNotifier {
   UserModel? get user => _user;
   bool get isLoggedIn => _user != null;
   bool get initialized => _initialized;
-  bool get isDark => _isDark;
+  ThemeMode get themeMode => _themeMode;
+  bool get isDark {
+    if (_themeMode == ThemeMode.dark) return true;
+    if (_themeMode == ThemeMode.light) return false;
+    return WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+        Brightness.dark;
+  }
   bool get signedToday => _signedToday;
   Set<int> get likedIds => _likedIds;
   PublicConfig get publicConfig => _publicConfig;
@@ -40,7 +46,17 @@ class AppState extends ChangeNotifier {
 
     await ApiClient.instance.loadTokens();
     final prefs = await SharedPreferences.getInstance();
-    _isDark = prefs.getBool('is_dark') ?? false;
+    final savedMode = prefs.getString('theme_mode');
+    if (savedMode == 'dark') {
+      _themeMode = ThemeMode.dark;
+    } else if (savedMode == 'light') {
+      _themeMode = ThemeMode.light;
+    } else if (prefs.containsKey('is_dark')) {
+      _themeMode =
+          (prefs.getBool('is_dark') ?? false) ? ThemeMode.dark : ThemeMode.light;
+    } else {
+      _themeMode = ThemeMode.system;
+    }
 
     final token = await ApiClient.instance.getAccessToken();
     final cachedUserJson = prefs.getString('cached_user');
@@ -65,10 +81,14 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> toggleTheme() async {
-    _isDark = !_isDark;
+    await setThemeMode(isDark ? ThemeMode.light : ThemeMode.dark);
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    _themeMode = mode;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('is_dark', _isDark);
+    await prefs.setString('theme_mode', mode.name);
   }
 
   Future<void> fetchPublicConfig() async {

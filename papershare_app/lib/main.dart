@@ -29,7 +29,6 @@ class PaperShareApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final appState = AppStateScope.of(context);
-    final isDark = appState.isDark;
 
     return LiquidGlassWidgets.wrap(
       theme: GlassThemeData(
@@ -51,7 +50,7 @@ class PaperShareApp extends StatelessWidget {
       child: MaterialApp(
         title: 'PaperShare · 破万卷',
         debugShowCheckedModeBanner: false,
-        themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+        themeMode: appState.themeMode,
         theme: ThemeData(
           brightness: Brightness.light,
           colorSchemeSeed: const Color(0xFF0EA5E9),

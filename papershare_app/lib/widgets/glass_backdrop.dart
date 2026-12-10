@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+export '../core/design_tokens.dart';
+
 class GlassBackdrop extends StatelessWidget {
   final bool isDark;
 
@@ -84,37 +86,6 @@ class _GlowOrb extends StatelessWidget {
       ),
     );
   }
-}
-
-class AppColors {
-  static Color textPrimary(bool isDark) =>
-      isDark ? const Color(0xFFF4F4F5) : const Color(0xFF0F172A);
-
-  static Color textSecondary(bool isDark) =>
-      isDark ? const Color(0xFFA1A1AA) : const Color(0xFF64748B);
-
-  static Color cardBg(bool isDark) => isDark
-      ? const Color(0xFF2A2C34).withValues(alpha: 0.86)
-      : Colors.white.withValues(alpha: 0.86);
-
-  static Color cardBorder(bool isDark) => isDark
-      ? Colors.white.withValues(alpha: 0.10)
-      : const Color(0xFFE2E8F0).withValues(alpha: 0.90);
-
-  static const Color accent = Color(0xFF0EA5E9);
-  static const Color loginGreen = Color(0xFF10B981);
-  static const Color accentPurple = Color(0xFF38BDF8);
-  static const Color emerald = Color(0xFF10B981);
-  static const Color rose = Color(0xFFF43F5E);
-  static const Color amber = Color(0xFFF59E0B);
-
-  static LiquidGlassSettings glassSettings(bool isDark) => LiquidGlassSettings(
-        thickness: 24,
-        blur: 14,
-        glassColor: isDark
-            ? const Color(0x552A2C34)
-            : const Color(0x78FFFFFF),
-      );
 }
 
 void showAppToast(
