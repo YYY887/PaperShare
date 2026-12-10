@@ -1202,6 +1202,15 @@ def _register_cjk_font() -> str:
     except Exception:
         pass
 
+    # 使用 reportlab 内置 CID 中文字体（无需外部 .ttf，跨平台零依赖支持中文）
+    try:
+        from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+
+        pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
+        return "STSong-Light"
+    except Exception:
+        pass
+
     return "Helvetica"
 
 
