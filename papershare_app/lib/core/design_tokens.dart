@@ -44,11 +44,11 @@ class AppColors {
 
   // Neutrals & surfaces
   static Color scaffoldBg(bool isDark) =>
-      isDark ? const Color(0xFF1C1D21) : const Color(0xFFF2F6FC);
+      isDark ? const Color(0xFF1C1D21) : Colors.white;
 
   static Color cardBg(bool isDark) => isDark
       ? const Color(0xFF2A2C34).withValues(alpha: 0.86)
-      : Colors.white.withValues(alpha: 0.86);
+      : Colors.white;
 
   static Color cardBorder(bool isDark) => isDark
       ? Colors.white.withValues(alpha: 0.10)

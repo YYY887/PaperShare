@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../state/app_state.dart';
 import '../widgets/glass_backdrop.dart';
+import '../widgets/user_avatar.dart';
 import 'forum_home_screen.dart';
 import 'login_screen.dart';
 import 'profile_screen.dart';
@@ -49,24 +50,35 @@ class _HomeShellState extends State<HomeShell> {
     final isDark = appState.isDark;
 
     return GlassScaffold(
+      resizeToAvoidBottomInset: false,
       background: GlassBackdrop(isDark: isDark),
       backgroundColor:
-          isDark ? const Color(0xFF1E1F24) : const Color(0xFFEEF4FF),
+          isDark ? const Color(0xFF1E1F24) : const Color(0xFFFFFFFF),
       settings: AppColors.glassSettings(isDark),
       statusBarStyle:
           isDark ? GlassStatusBarStyle.light : GlassStatusBarStyle.dark,
       appBar: GlassAppBar(
         centerTitle: false,
-        title: Text(
-          _title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: AppColors.textPrimary(isDark),
-            fontWeight: FontWeight.w700,
-            fontSize: 15.5,
-          ),
-        ),
+        title: _selectedIndex == 0
+            ? ClipRRect(
+                borderRadius: BorderRadius.circular(9),
+                child: Image.asset(
+                  'assets/logo.png',
+                  width: 30,
+                  height: 30,
+                  fit: BoxFit.cover,
+                ),
+              )
+            : Text(
+                _title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: AppColors.textPrimary(isDark),
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15.5,
+                ),
+              ),
         actions: [
           if (!appState.isLoggedIn)
             GlassButton.custom(
@@ -93,40 +105,36 @@ class _HomeShellState extends State<HomeShell> {
           else
             GlassButton.custom(
               onTap: () => setState(() => _selectedIndex = 2),
-              width: 78,
+              width: 86,
               height: 34,
               shape: const LiquidRoundedSuperellipse(borderRadius: 17),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(
-                    CupertinoIcons.sparkles,
-                    size: 12,
-                    color: AppColors.amber,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    '${appState.user?.points ?? 0}',
-                    style: TextStyle(
-                      color: AppColors.textPrimary(isDark),
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12.5,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    UserAvatar(
+                      avatar: appState.user?.avatar ?? '',
+                      username: appState.user?.username ?? '',
+                      size: 20,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        '${appState.user?.points ?? 0}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: AppColors.textPrimary(isDark),
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          const SizedBox(width: 6),
-          GlassIconButton(
-            size: 36,
-            shape: GlassIconButtonShape.circle,
-            icon: Icon(
-              isDark ? CupertinoIcons.sun_max_fill : CupertinoIcons.moon_fill,
-              size: 17,
-              color: isDark ? AppColors.amber : AppColors.textPrimary(isDark),
-            ),
-            onPressed: () => appState.toggleTheme(),
-          ),
         ],
       ),
       bottomBar: GlassTabBar.bottom(

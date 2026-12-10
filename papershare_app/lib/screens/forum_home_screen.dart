@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
 import '../models/file_item.dart';
@@ -24,13 +25,16 @@ class ForumHomeScreen extends StatefulWidget {
 class _ForumHomeScreenState extends State<ForumHomeScreen> {
   static const int _recommendId = -1;
   static const int _allId = 0;
+  static const String _historyPrefsKey = 'forum_search_history';
 
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _categoryScrollController = ScrollController();
   Timer? _debounce;
 
   List<CategoryItem> _categories = [];
   List<AnnouncementItem> _announcements = [];
   List<FileItem> _files = [];
+  List<String> _searchHistory = [];
 
   int _selectedCategoryId = _recommendId;
   int _sortMode = 0; // 0: 默认, 1: 最多下载, 2: 最多点赞
@@ -47,6 +51,7 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
   void initState() {
     super.initState();
     widget.scrollController.addListener(_onScroll);
+    _loadSearchHistory();
   }
 
   @override
@@ -70,8 +75,66 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
   void dispose() {
     _debounce?.cancel();
     _searchController.dispose();
+    _categoryScrollController.dispose();
     widget.scrollController.removeListener(_onScroll);
     super.dispose();
+  }
+
+  Future<void> _loadSearchHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList(_historyPrefsKey);
+    if (saved != null && mounted) {
+      setState(() => _searchHistory = saved);
+    }
+  }
+
+  Future<void> _saveSearchHistory(String raw) async {
+    final q = raw.trim();
+    if (q.isEmpty) return;
+    final updated = [q, ..._searchHistory.where((e) => e != q)];
+    if (updated.length > 10) updated.removeRange(10, updated.length);
+    setState(() => _searchHistory = updated);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_historyPrefsKey, updated);
+  }
+
+  Future<void> _clearSearchHistory() async {
+    setState(() => _searchHistory = []);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_historyPrefsKey);
+  }
+
+  void _applyHistoryQuery(String q) {
+    _debounce?.cancel();
+    _searchController.text = q;
+    _searchController.selection = TextSelection.fromPosition(
+      TextPosition(offset: q.length),
+    );
+    setState(() {
+      _searchQuery = q;
+      if (_selectedCategoryId == _recommendId) {
+        _selectedCategoryId = _allId;
+      }
+    });
+    _saveSearchHistory(q);
+    _fetchFiles(refresh: true);
+  }
+
+  List<int> get _orderedCategoryIds => [
+        _recommendId,
+        _allId,
+        ..._categories.map((c) => c.id),
+      ];
+
+  void _switchCategoryBySwipe(DragEndDetails details) {
+    final velocity = details.primaryVelocity ?? 0;
+    if (velocity.abs() < 260) return;
+    final ids = _orderedCategoryIds;
+    final currentIndex = ids.indexOf(_selectedCategoryId);
+    if (currentIndex < 0) return;
+    final nextIndex = velocity < 0 ? currentIndex + 1 : currentIndex - 1;
+    if (nextIndex < 0 || nextIndex >= ids.length) return;
+    _selectCategory(ids[nextIndex]);
   }
 
   void _onScroll() {
@@ -221,6 +284,18 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
         _loading = false;
       }
     });
+    final idx = _orderedCategoryIds.indexOf(categoryId);
+    if (idx >= 0 && _categoryScrollController.hasClients) {
+      final targetOffset = (idx * 76.0 - 60.0).clamp(
+        0.0,
+        _categoryScrollController.position.maxScrollExtent,
+      );
+      _categoryScrollController.animateTo(
+        targetOffset,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOut,
+      );
+    }
     _fetchFiles(
       refresh: true,
       silent: cached != null && _searchQuery.trim().isEmpty,
@@ -400,31 +475,102 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
     final topPad = MediaQuery.paddingOf(context).top + 56;
     final bottomPad = MediaQuery.paddingOf(context).bottom + 96;
 
-    return RefreshIndicator(
-      onRefresh: () => _fetchFiles(refresh: true),
-      edgeOffset: topPad,
-      child: CustomScrollView(
-        controller: widget.scrollController,
-        physics: const AlwaysScrollableScrollPhysics(
-          parent: BouncingScrollPhysics(),
-        ),
-        slivers: [
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(16, topPad + 4, 16, 0),
-            sliver: SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Search Bar using liquid_glass_widgets
-                  GlassSearchBar(
-                    controller: _searchController,
-                    placeholder: '搜索课程资料、试卷、笔记...',
-                    useOwnLayer: true,
-                    settings: AppColors.glassSettings(isDark),
-                    onChanged: _onSearchChanged,
-                    onSubmitted: (v) => _onSearchChanged(v),
-                  ),
-                  const SizedBox(height: 12),
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragEnd: _switchCategoryBySwipe,
+      child: RefreshIndicator(
+        onRefresh: () => _fetchFiles(refresh: true),
+        edgeOffset: topPad,
+        child: CustomScrollView(
+          controller: widget.scrollController,
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(16, topPad + 4, 16, 0),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Search Bar using liquid_glass_widgets
+                    GlassSearchBar(
+                      controller: _searchController,
+                      placeholder: '搜索课程资料、试卷、笔记...',
+                      useOwnLayer: true,
+                      settings: AppColors.glassSettings(isDark),
+                      onChanged: _onSearchChanged,
+                      onSubmitted: (v) {
+                        _saveSearchHistory(v);
+                        _onSearchChanged(v);
+                      },
+                    ),
+                    if (_searchHistory.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 28,
+                        child: Row(
+                          children: [
+                            Icon(
+                              CupertinoIcons.clock,
+                              size: 13,
+                              color: AppColors.textSecondary(isDark),
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: _searchHistory.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 6),
+                                itemBuilder: (context, idx) {
+                                  final item = _searchHistory[idx];
+                                  return GestureDetector(
+                                    onTap: () => _applyHistoryQuery(item),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primary
+                                            .withValues(alpha: 0.08),
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadius.pill,
+                                        ),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Text(
+                                        item,
+                                        style: AppText.caption(
+                                          isDark,
+                                          color: AppColors.textPrimary(isDark),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                            GestureDetector(
+                              onTap: _clearSearchHistory,
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 6),
+                                child: Text(
+                                  '清空',
+                                  style: AppText.caption(
+                                    isDark,
+                                    color: AppColors.textSecondary(isDark),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
 
                   // Announcement Banner (dismissible per DESIGN.md §6.2)
                   if (_announcements.isNotEmpty &&
@@ -502,6 +648,7 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
                       },
                       blendMode: BlendMode.dstIn,
                       child: ListView(
+                        controller: _categoryScrollController,
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.only(right: 18),
                         children: [
@@ -613,6 +760,9 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
                       isDark: isDark,
                       isLiked: appState.likedIds.contains(file.id),
                       onTap: () async {
+                        if (_searchQuery.trim().isNotEmpty) {
+                          _saveSearchHistory(_searchQuery);
+                        }
                         await Navigator.of(context).push(
                           CupertinoPageRoute(
                             builder: (_) =>
@@ -634,7 +784,8 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
                 child: Center(child: CupertinoActivityIndicator()),
               ),
             ),
-        ],
+          ],
+        ),
       ),
     );
   }

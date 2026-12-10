@@ -7,11 +7,12 @@ import 'package:path_provider/path_provider.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
 import '../core/local_downloads.dart';
-import '../models/file_item.dart';
 import '../state/app_state.dart';
 import '../widgets/glass_backdrop.dart';
 import '../widgets/user_avatar.dart';
+import 'account_info_screen.dart';
 import 'login_screen.dart';
+import 'points_rules_screen.dart';
 import 'profile_records_screens.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -73,45 +74,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _refreshLocalCount();
   }
 
-  void _showThemePicker(AppState appState, bool isDark) {
-    showCupertinoModalPopup<void>(
-      context: context,
-      builder: (ctx) => CupertinoActionSheet(
-        title: const Text('外观模式'),
-        actions: [
-          CupertinoActionSheetAction(
-            onPressed: () {
-              appState.setThemeMode(ThemeMode.system);
-              Navigator.pop(ctx);
-            },
-            child: Text(
-              appState.themeMode == ThemeMode.system ? '✓ 跟随系统' : '跟随系统',
-            ),
-          ),
-          CupertinoActionSheetAction(
-            onPressed: () {
-              appState.setThemeMode(ThemeMode.light);
-              Navigator.pop(ctx);
-            },
-            child: Text(
-              appState.themeMode == ThemeMode.light ? '✓ 浅色模式' : '浅色模式',
-            ),
-          ),
-          CupertinoActionSheetAction(
-            onPressed: () {
-              appState.setThemeMode(ThemeMode.dark);
-              Navigator.pop(ctx);
-            },
-            child: Text(
-              appState.themeMode == ThemeMode.dark ? '✓ 深色模式（浅灰黑）' : '深色模式（浅灰黑）',
-            ),
-          ),
-        ],
-        cancelButton: CupertinoActionSheetAction(
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('取消'),
-        ),
-      ),
+  Future<void> _openAccountInfo() async {
+    await Navigator.of(context).push(
+      CupertinoPageRoute(builder: (_) => const AccountInfoScreen()),
+    );
+  }
+
+  Future<void> _openPointsRules() async {
+    await Navigator.of(context).push(
+      CupertinoPageRoute(builder: (_) => const PointsRulesScreen()),
     );
   }
 
@@ -316,17 +287,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         Navigator.of(context, rootNavigator: true).pop();
       }
       if (mounted) showAppToast(context, '下载更新包失败', isError: true);
-    }
-  }
-
-  String _themeLabel(ThemeMode mode) {
-    switch (mode) {
-      case ThemeMode.system:
-        return '跟随系统';
-      case ThemeMode.light:
-        return '浅色模式';
-      case ThemeMode.dark:
-        return '深色模式';
     }
   }
 
@@ -566,7 +526,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     const SizedBox(height: AppSpacing.lg),
                     Padding(
                       padding: const EdgeInsets.only(left: 4, bottom: 6),
-                      child: Text('我的内容', style: AppText.caption(isDark)),
+                      child: Text('账号与内容', style: AppText.caption(isDark)),
                     ),
                     Container(
                       decoration: BoxDecoration(
@@ -576,6 +536,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       child: Column(
                         children: [
+                          _MenuTile(
+                            icon: CupertinoIcons.person_crop_circle_fill,
+                            iconColor: AppColors.primary,
+                            title: '我的信息',
+                            subtitle: '修改用户名、邮箱、头像与登录密码',
+                            isDark: isDark,
+                            onTap: _openAccountInfo,
+                          ),
+                          _MenuDivider(isDark: isDark),
                           _MenuTile(
                             icon: CupertinoIcons.arrow_down_circle_fill,
                             iconColor: AppColors.primary,
@@ -623,7 +592,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: AppSpacing.lg),
                   Padding(
                     padding: const EdgeInsets.only(left: 4, bottom: 6),
-                    child: Text('应用', style: AppText.caption(isDark)),
+                    child: Text('应用与规则', style: AppText.caption(isDark)),
                   ),
                   Container(
                     decoration: BoxDecoration(
@@ -634,12 +603,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: Column(
                       children: [
                         _MenuTile(
-                          icon: CupertinoIcons.paintbrush_fill,
-                          iconColor: AppColors.primary,
-                          title: '外观模式',
-                          subtitle: _themeLabel(appState.themeMode),
+                          icon: CupertinoIcons.doc_text_fill,
+                          iconColor: AppColors.warning,
+                          title: '积分规则',
+                          subtitle: '查看签到、上传与下载积分说明',
                           isDark: isDark,
-                          onTap: () => _showThemePicker(appState, isDark),
+                          onTap: _openPointsRules,
                         ),
                         _MenuDivider(isDark: isDark),
                         _MenuTile(
@@ -656,9 +625,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ],
                     ),
                   ),
-
-                  const SizedBox(height: AppSpacing.lg),
-                  _RulesCard(config: appState.publicConfig, isDark: isDark),
                 ],
               ),
             ),
@@ -754,60 +720,6 @@ class _MenuDivider extends StatelessWidget {
       child: Divider(
         height: 1,
         color: AppColors.textSecondary(isDark).withValues(alpha: 0.12),
-      ),
-    );
-  }
-}
-
-class _RulesCard extends StatelessWidget {
-  final PublicConfig config;
-  final bool isDark;
-
-  const _RulesCard({required this.config, required this.isDark});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      decoration: BoxDecoration(
-        color: AppColors.cardBg(isDark),
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        border: Border.all(color: AppColors.cardBorder(isDark)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('平台积分规则', style: AppText.headline(isDark)),
-          const SizedBox(height: AppSpacing.sm),
-          _ruleRow('每日签到奖励', '+${config.signInPoints} 积分', isDark),
-          _ruleRow('上传资料通过审核', '+${config.uploadReward} 积分', isDark),
-          _ruleRow(
-            '下载资料消耗',
-            config.freeDownload ? '当前限时免费' : '-${config.downloadCost} 积分',
-            isDark,
-          ),
-          _ruleRow('资料被他人下载奖励', '+${config.downloadReward} 积分', isDark),
-        ],
-      ),
-    );
-  }
-
-  Widget _ruleRow(String left, String right, bool isDark) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Text(left, style: AppText.caption(isDark)),
-          const Spacer(),
-          Text(
-            right,
-            style: AppText.caption(
-              isDark,
-              color: AppColors.primaryText(isDark),
-              weight: FontWeight.w700,
-            ),
-          ),
-        ],
       ),
     );
   }

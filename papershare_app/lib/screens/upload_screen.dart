@@ -443,12 +443,29 @@ class _UploadScreenState extends State<UploadScreen> {
                     CupertinoTextField(
                       controller: _nameCtrl,
                       placeholder: '例如：高数期末复习笔记（含历年真题）',
-                      padding: const EdgeInsets.all(11),
+                      placeholderStyle: const TextStyle(
+                        color: Color(0xFF94A3B8),
+                        fontSize: 14,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 13,
+                      ),
+                      prefix: Padding(
+                        padding: const EdgeInsets.only(left: 12),
+                        child: Icon(
+                          CupertinoIcons.textformat,
+                          size: 17,
+                          color: AppColors.primary.withValues(alpha: 0.75),
+                        ),
+                      ),
                       decoration: BoxDecoration(
-                        color: isDark
-                            ? Colors.black.withValues(alpha: 0.25)
-                            : Colors.white.withValues(alpha: 0.85),
+                        color: const Color(0xFFF6F9FC),
                         borderRadius: BorderRadius.circular(AppRadius.input),
+                        border: Border.all(
+                          color: AppColors.primary.withValues(alpha: 0.28),
+                          width: 1.2,
+                        ),
                       ),
                       style: AppText.body(isDark),
                     ),
@@ -535,16 +552,23 @@ class _UploadScreenState extends State<UploadScreen> {
                             child: CupertinoTextField(
                               controller: _newCatCtrl,
                               placeholder: '输入新科目名称...',
+                              placeholderStyle: const TextStyle(
+                                color: Color(0xFF94A3B8),
+                                fontSize: 13.5,
+                              ),
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 8,
+                                horizontal: 12,
+                                vertical: 10,
                               ),
                               decoration: BoxDecoration(
-                                color: isDark
-                                    ? Colors.black.withValues(alpha: 0.25)
-                                    : Colors.white.withValues(alpha: 0.85),
+                                color: const Color(0xFFF6F9FC),
                                 borderRadius:
                                     BorderRadius.circular(AppRadius.input),
+                                border: Border.all(
+                                  color:
+                                      AppColors.primary.withValues(alpha: 0.28),
+                                  width: 1.2,
+                                ),
                               ),
                               style: AppText.body(isDark),
                             ),
@@ -580,13 +604,21 @@ class _UploadScreenState extends State<UploadScreen> {
                     CupertinoTextField(
                       controller: _descCtrl,
                       placeholder: '简单介绍适用课程、老师或内容亮点...',
-                      maxLines: 3,
-                      padding: const EdgeInsets.all(11),
+                      placeholderStyle: const TextStyle(
+                        color: Color(0xFF94A3B8),
+                        fontSize: 14,
+                      ),
+                      minLines: 4,
+                      maxLines: 6,
+                      textAlignVertical: TextAlignVertical.top,
+                      padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: isDark
-                            ? Colors.black.withValues(alpha: 0.25)
-                            : Colors.white.withValues(alpha: 0.85),
+                        color: const Color(0xFFF6F9FC),
                         borderRadius: BorderRadius.circular(AppRadius.input),
+                        border: Border.all(
+                          color: AppColors.primary.withValues(alpha: 0.28),
+                          width: 1.2,
+                        ),
                       ),
                       style: AppText.body(isDark),
                     ),

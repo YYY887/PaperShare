@@ -10,55 +10,43 @@ class GlassBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isDark) {
+      return Container(
+        color: const Color(0xFF1C1D21),
+      );
+    }
+
     return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isDark
-              ? const [
-                  Color(0xFF1C1D21),
-                  Color(0xFF232429),
-                  Color(0xFF1E1F24),
-                ]
-              : const [
-                  Color(0xFFF2F6FC),
-                  Color(0xFFEDF3FB),
-                  Color(0xFFF4F7FC),
-                ],
-        ),
-      ),
+      color: Colors.white,
       child: Stack(
         fit: StackFit.expand,
         children: [
           Positioned(
-            top: -90,
-            left: -70,
-            child: _GlowOrb(
-              size: 290,
-              color: isDark
-                  ? const Color(0xFF52525B).withValues(alpha: 0.22)
-                  : const Color(0xFF38BDF8).withValues(alpha: 0.22),
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 230,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    const Color(0xFFD6F2FB),
+                    const Color(0xFFEAF7FD).withValues(alpha: 0.72),
+                    Colors.white.withValues(alpha: 0.0),
+                  ],
+                  stops: const [0.0, 0.52, 1.0],
+                ),
+              ),
             ),
           ),
           Positioned(
-            top: 240,
-            right: -80,
+            top: -50,
+            right: -40,
             child: _GlowOrb(
-              size: 250,
-              color: isDark
-                  ? const Color(0xFF3F3F46).withValues(alpha: 0.28)
-                  : const Color(0xFFA78BFA).withValues(alpha: 0.16),
-            ),
-          ),
-          Positioned(
-            bottom: -60,
-            left: 40,
-            child: _GlowOrb(
-              size: 260,
-              color: isDark
-                  ? const Color(0xFF52525B).withValues(alpha: 0.18)
-                  : const Color(0xFF34D399).withValues(alpha: 0.16),
+              size: 210,
+              color: const Color(0xFF2DD4BF).withValues(alpha: 0.14),
             ),
           ),
         ],
