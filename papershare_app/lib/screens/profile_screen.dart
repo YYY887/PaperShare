@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
 import '../core/formatters.dart';
@@ -229,25 +230,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
 
       final tagName = latestAppRelease['tag_name']?.toString() ?? '';
-      final notes =
-          latestAppRelease['body']?.toString().trim() ?? '包含体验优化与问题修复';
+      final rawNotes = latestAppRelease['body']?.toString().trim() ?? '';
+      final notes = rawNotes.isNotEmpty ? rawNotes : '包含体验优化与问题修复';
       final assets = (latestAppRelease['assets'] as List? ?? [])
           .whereType<Map<String, dynamic>>()
           .toList();
-
-      Map<String, dynamic>? apkAsset;
-      for (final a in assets) {
-        final name = a['name']?.toString().toLowerCase() ?? '';
-        if (name.contains('arm64') && name.endsWith('.apk')) {
-          apkAsset = a;
-          break;
-        }
-      }
-      apkAsset ??= assets.cast<Map<String, dynamic>?>().firstWhere(
-            (a) =>
-                a?['name']?.toString().toLowerCase().endsWith('.apk') ?? false,
-            orElse: () => null,
-          );
 
       if (!_isNewerVersion(tagName, AppConstants.appVersion)) {
         if (mounted) {
@@ -257,20 +244,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
         return;
       }
 
+      final isIos = Platform.isIOS;
+      Map<String, dynamic>? targetAsset;
+      if (isIos) {
+        targetAsset = assets.cast<Map<String, dynamic>?>().firstWhere(
+              (a) =>
+                  a?['name']?.toString().toLowerCase().endsWith('.ipa') ?? false,
+              orElse: () => null,
+            );
+      } else {
+        for (final a in assets) {
+          final name = a['name']?.toString().toLowerCase() ?? '';
+          if (name.contains('arm64') && name.endsWith('.apk')) {
+            targetAsset = a;
+            break;
+          }
+        }
+        targetAsset ??= assets.cast<Map<String, dynamic>?>().firstWhere(
+              (a) =>
+                  a?['name']?.toString().toLowerCase().endsWith('.apk') ?? false,
+              orElse: () => null,
+            );
+      }
+
       if (!mounted) return;
       setState(() => _hasUpdate = true);
-      var downloadUrl = apkAsset?['browser_download_url']?.toString() ?? '';
+      var downloadUrl = targetAsset?['browser_download_url']?.toString() ?? '';
       const ghPrefix =
           'https://github.com/YYY887/PaperShare/releases/download/';
       if (downloadUrl.startsWith(ghPrefix)) {
         downloadUrl =
             '${AppConstants.updateProxyBaseUrl}/download/${downloadUrl.substring(ghPrefix.length)}';
       }
-      final assetName =
-          apkAsset?['name']?.toString() ?? 'papershare-$tagName.apk';
-      final expectedSize = (apkAsset?['size'] as num?)?.toInt() ?? 0;
-      final cachedPath =
-          await _findCachedApk(tagName, assetName, expectedSize);
+      final assetName = targetAsset?['name']?.toString() ??
+          (isIos ? 'papershare-$tagName.ipa' : 'papershare-$tagName.apk');
+      final expectedSize = (targetAsset?['size'] as num?)?.toInt() ?? 0;
+      final cachedPath = isIos
+          ? null
+          : await _findCachedApk(tagName, assetName, expectedSize);
       if (!mounted) return;
 
       final confirm = await showCupertinoDialog<bool>(
@@ -280,9 +291,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
           content: Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              cachedPath != null
-                  ? '该版本安装包已下载到本地，点击即可直接安装。\n\n$notes'
-                  : notes,
+              isIos
+                  ? 'iOS 端将跳转浏览器下载最新 IPA 安装包。\n\n$notes'
+                  : (cachedPath != null
+                      ? '该版本安装包已下载到本地，点击即可直接安装。\n\n$notes'
+                      : notes),
               maxLines: 6,
               overflow: TextOverflow.ellipsis,
             ),
@@ -292,18 +305,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('暂不更新'),
             ),
-            if (cachedPath != null || downloadUrl.isNotEmpty)
+            if (isIos || cachedPath != null || downloadUrl.isNotEmpty)
               CupertinoDialogAction(
                 isDefaultAction: true,
                 onPressed: () => Navigator.pop(ctx, true),
-                child: Text(cachedPath != null ? '立即安装' : '立即下载更新'),
+                child: Text(
+                  isIos
+                      ? '前往下载 IPA'
+                      : (cachedPath != null ? '立即安装' : '立即下载更新'),
+                ),
               ),
           ],
         ),
       );
 
       if (confirm == true && mounted) {
-        if (cachedPath != null) {
+        if (isIos) {
+          final target = downloadUrl.isNotEmpty
+              ? downloadUrl
+              : 'https://github.com/YYY887/PaperShare/releases/tag/$tagName';
+          final ok = await launchUrl(
+            Uri.parse(target),
+            mode: LaunchMode.externalApplication,
+          );
+          if (!ok && mounted) {
+            showAppToast(context, '无法打开下载链接', isError: true);
+          }
+        } else if (cachedPath != null) {
           await _launchApkInstaller(cachedPath);
         } else if (downloadUrl.isNotEmpty) {
           await _downloadAndInstallApk(
