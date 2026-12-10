@@ -7,6 +7,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:open_filex/open_filex.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
+import '../core/cover_cache.dart';
 import '../core/formatters.dart';
 import '../core/local_downloads.dart';
 import '../models/file_item.dart';
@@ -471,6 +472,7 @@ class _LocalDownloadGridCard extends StatelessWidget {
                 child: entry.fileId > 0
                     ? CachedNetworkImage(
                         imageUrl: AppConstants.fileCoverUrl(entry.fileId),
+                        cacheKey: CoverCache.cacheKeyFor(entry.fileId),
                         fit: BoxFit.cover,
                         alignment: Alignment.topCenter,
                         placeholder: (_, _) => _LocalFallbackCover(ext: ext),

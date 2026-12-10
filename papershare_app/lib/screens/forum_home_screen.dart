@@ -6,6 +6,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
+import '../core/cover_cache.dart';
 import '../models/file_item.dart';
 import '../state/app_state.dart';
 import '../widgets/file_card.dart';
@@ -189,7 +190,12 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
     } catch (_) {}
   }
 
-  Future<void> _fetchFiles({bool refresh = false, bool silent = false}) async {
+  Future<void> _fetchFiles({
+    bool refresh = false,
+    bool silent = false,
+    bool checkCovers = false,
+  }) async {
+    final previousFiles = List<FileItem>.of(_files);
     if (refresh && !silent) {
       setState(() {
         _loading = true;
@@ -265,6 +271,14 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
           _loadingMore = false;
           _error = null;
         });
+
+        if (refresh && checkCovers && items.isNotEmpty) {
+          final coverUpdated =
+              await CoverCache.refreshChangedCovers(items, previousFiles);
+          if (coverUpdated && mounted) {
+            setState(() {});
+          }
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -488,7 +502,11 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
       behavior: HitTestBehavior.translucent,
       onHorizontalDragEnd: _switchCategoryBySwipe,
       child: RefreshIndicator(
-        onRefresh: () => _fetchFiles(refresh: true),
+        onRefresh: () => _fetchFiles(
+          refresh: true,
+          silent: _files.isNotEmpty,
+          checkCovers: true,
+        ),
         edgeOffset: topPad,
         child: CustomScrollView(
           controller: widget.scrollController,

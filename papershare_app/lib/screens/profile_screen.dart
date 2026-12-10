@@ -4,8 +4,10 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
+import '../core/formatters.dart';
 import '../core/local_downloads.dart';
 import '../state/app_state.dart';
 import '../widgets/glass_backdrop.dart';
@@ -28,12 +30,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _signingIn = false;
   bool _checkingUpdate = false;
   bool _hasUpdate = false;
+  bool _clearingCache = false;
   int _localCount = 0;
+  int _cacheBytes = 0;
 
   @override
   void initState() {
     super.initState();
     _refreshLocalCount();
+    _refreshCacheSize();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final appState = AppStateScope.of(context);
       if (appState.isLoggedIn) {
@@ -45,6 +50,80 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _refreshLocalCount() async {
     final all = await LocalDownloads.getAll();
     if (mounted) setState(() => _localCount = all.length);
+  }
+
+  Future<void> _refreshCacheSize() async {
+    try {
+      final tmpDir = await getTemporaryDirectory();
+      int total = 0;
+      if (tmpDir.existsSync()) {
+        await for (final entity in tmpDir.list(recursive: true, followLinks: false)) {
+          if (entity is File) {
+            total += await entity.length();
+          }
+        }
+      }
+      if (mounted) setState(() => _cacheBytes = total);
+    } catch (_) {}
+  }
+
+  Future<void> _clearAppCache() async {
+    if (_clearingCache) return;
+    final confirm = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: const Text('清理缓存'),
+        content: Text(
+          '当前可释放 ${Formatters.fileSize(_cacheBytes)} 临时与图片缓存。\n已下载到本地的资料和登录状态不受影响。',
+        ),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          CupertinoDialogAction(
+            isDestructiveAction: true,
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('清理'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    setState(() => _clearingCache = true);
+    final freed = _cacheBytes;
+    try {
+      final tmpDir = await getTemporaryDirectory();
+      if (tmpDir.existsSync()) {
+        await for (final entity in tmpDir.list(followLinks: false)) {
+          try {
+            await entity.delete(recursive: true);
+          } catch (_) {}
+        }
+      }
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+
+      final prefs = await SharedPreferences.getInstance();
+      final sigKeys =
+          prefs.getKeys().where((k) => k.startsWith('cover_sig_')).toList();
+      for (final k in sigKeys) {
+        await prefs.remove(k);
+      }
+
+      await _refreshCacheSize();
+      if (mounted) {
+        showAppToast(
+          context,
+          freed > 0 ? '已释放 ${Formatters.fileSize(freed)} 缓存空间' : '缓存已清理',
+        );
+      }
+    } catch (_) {
+      if (mounted) showAppToast(context, '清理缓存失败', isError: true);
+    } finally {
+      if (mounted) setState(() => _clearingCache = false);
+    }
   }
 
   Future<void> _handleSignIn() async {
@@ -580,6 +659,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                             const _CleanDivider(),
                           ],
+                          _CleanRow(
+                            icon: CupertinoIcons.trash,
+                            title: '清理缓存',
+                            trailingText: _clearingCache
+                                ? '清理中...'
+                                : (_cacheBytes > 0
+                                    ? Formatters.fileSize(_cacheBytes)
+                                    : '0 B'),
+                            onTap: _clearAppCache,
+                          ),
+                          const _CleanDivider(),
                           _CleanRow(
                             icon: CupertinoIcons.gear,
                             title: '检查更新',

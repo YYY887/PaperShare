@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../core/constants.dart';
+import '../core/cover_cache.dart';
 import '../core/design_tokens.dart';
 import '../models/file_item.dart';
 
@@ -49,6 +50,7 @@ class FileCard extends StatelessWidget {
                 width: double.infinity,
                 child: CachedNetworkImage(
                   imageUrl: AppConstants.fileCoverUrl(file.id),
+                  cacheKey: CoverCache.cacheKeyFor(file.id),
                   fit: BoxFit.cover,
                   alignment: Alignment.topCenter,
                   placeholder: (_, _) => _FallbackCover(
