@@ -79,6 +79,7 @@ jobs:
     needs: verify
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: papershare_app
@@ -104,12 +105,14 @@ jobs:
       - name: 适配 Linux CI 环境配置
         run: |
           sed -i '/^org\.gradle\.java\.home=/d' android/gradle.properties
+          sed -i 's/-Xmx8G/-Xmx3G/g; s/-XX:MaxMetaspaceSize=4G/-XX:MaxMetaspaceSize=1G/g' android/gradle.properties
 
       - name: 构建通用版与 arm64 Release APK
         run: |
           BUILD_NUM="${GITHUB_RUN_NUMBER:-1}"
           VER_NAME="${{ needs.verify.outputs.version }}"
           VER_NAME="${VER_NAME#v}"
+          VER_NAME="${VER_NAME%%-*}"
           flutter build apk --release --build-name="$VER_NAME" --build-number="$BUILD_NUM"
           flutter build apk --release --split-per-abi --build-name="$VER_NAME" --build-number="$BUILD_NUM"
 
@@ -134,6 +137,7 @@ jobs:
     needs: verify
     if: github.event_name != 'pull_request'
     runs-on: macos-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: papershare_app
@@ -155,6 +159,7 @@ jobs:
           BUILD_NUM="${GITHUB_RUN_NUMBER:-1}"
           VER_NAME="${{ needs.verify.outputs.version }}"
           VER_NAME="${VER_NAME#v}"
+          VER_NAME="${VER_NAME%%-*}"
           flutter build ios --release --no-codesign --build-name="$VER_NAME" --build-number="$BUILD_NUM"
 
       - name: 打包未签名 .ipa
