@@ -161,10 +161,11 @@ jobs:
         run: |
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > android/app/papershare-release.jks
+            STORE_PW=$(printf '%s' "$ANDROID_KEYSTORE_PASSWORD" | tr -d '\r\n' | sed 's/^\xef\xbb\xbf//')
+            KEY_PW=$(printf '%s' "$ANDROID_KEY_PASSWORD" | tr -d '\r\n' | sed 's/^\xef\xbb\xbf//')
+            KEY_ALIAS=$(printf '%s' "$ANDROID_KEY_ALIAS" | tr -d '\r\n' | sed 's/^\xef\xbb\xbf//')
             printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=papershare-release.jks\n' \
-              "$ANDROID_KEYSTORE_PASSWORD" \
-              "$ANDROID_KEY_PASSWORD" \
-              "$ANDROID_KEY_ALIAS" > android/key.properties
+              "$STORE_PW" "$KEY_PW" "$KEY_ALIAS" > android/key.properties
             echo "已启用固定 Release 签名证书"
           else
             echo "未配置 ANDROID_KEYSTORE_BASE64，回退 debug 签名"
