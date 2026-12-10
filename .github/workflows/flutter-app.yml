@@ -157,11 +157,11 @@ jobs:
           VER_NAME="${VER_NAME#v}"
           VER_NAME="${VER_NAME%%-*}"
           set -o pipefail
-          flutter build apk --release --target-platform android-arm64 --android-skip-build-dependency-validation --build-name="$VER_NAME" --build-number="$BUILD_NUM" 2>&1 | tee ../android-build.log
+          flutter build apk --release --target-platform android-arm64 --android-skip-build-dependency-validation --build-name="$VER_NAME" --build-number="$BUILD_NUM" --dart-define="APP_VERSION=$VER_NAME" --dart-define="APP_BUILD_NUMBER=$BUILD_NUM" 2>&1 | tee ../android-build.log
           mkdir -p ../release-android
           VER="${{ needs.verify.outputs.version }}"
           cp build/app/outputs/flutter-apk/app-release.apk "../release-android/papershare-${VER}-arm64-v8a.apk"
-          flutter build apk --release --android-skip-build-dependency-validation --build-name="$VER_NAME" --build-number="$BUILD_NUM" 2>&1 | tee -a ../android-build.log || true
+          flutter build apk --release --android-skip-build-dependency-validation --build-name="$VER_NAME" --build-number="$BUILD_NUM" --dart-define="APP_VERSION=$VER_NAME" --dart-define="APP_BUILD_NUMBER=$BUILD_NUM" 2>&1 | tee -a ../android-build.log || true
           if [ -f build/app/outputs/flutter-apk/app-release.apk ]; then
             cp build/app/outputs/flutter-apk/app-release.apk "../release-android/papershare-${VER}-universal.apk"
           fi
@@ -211,7 +211,7 @@ jobs:
           VER_NAME="${{ needs.verify.outputs.version }}"
           VER_NAME="${VER_NAME#v}"
           VER_NAME="${VER_NAME%%-*}"
-          flutter build ios --release --no-codesign --build-name="$VER_NAME" --build-number="$BUILD_NUM"
+          flutter build ios --release --no-codesign --build-name="$VER_NAME" --build-number="$BUILD_NUM" --dart-define="APP_VERSION=$VER_NAME" --dart-define="APP_BUILD_NUMBER=$BUILD_NUM"
 
       - name: 打包未签名 .ipa
         run: |
