@@ -25,6 +25,10 @@ class File(Base):
     reject_reason = Column(Text)
     reviewed_by = Column(Integer, ForeignKey("users.id"))
     reviewed_at = Column(DateTime(timezone=True))
+
+    # 预生成封面与首页预览缓存键（仅上传/审核时写入）
+    cover_key = Column(String(255), nullable=True)
+    preview_key = Column(String(255), nullable=True)
     
     # AI审核信息
     reviewed_by_ai = Column(Boolean, default=False)

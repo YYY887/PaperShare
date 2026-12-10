@@ -27,5 +27,15 @@ async def get_db():
             await session.close()
 
 async def init_db():
+    from sqlalchemy import text
+
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        for col_sql in (
+            "ALTER TABLE files ADD COLUMN cover_key VARCHAR(255) NULL",
+            "ALTER TABLE files ADD COLUMN preview_key VARCHAR(255) NULL",
+        ):
+            try:
+                await conn.execute(text(col_sql))
+            except Exception:
+                pass

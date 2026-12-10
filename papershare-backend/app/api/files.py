@@ -316,6 +316,7 @@ async def upload_file(
         result["url"],
         enable_ai_summary
     )
+    background_tasks.add_task(pregenerate_preview_and_cover, new_file.id)
     
     return FileResponse.model_validate(new_file, from_attributes=True)
 
@@ -1466,7 +1467,7 @@ async def _generate_preview_pdf_locked(file: File, cache_path, bucket_preview_ke
 
 
 async def pregenerate_preview_and_cover(file_id: int) -> None:
-    """后台预生成单页 PDF 预览和 PNG 封面图（审核通过后自动触发）。"""
+    """后台预生成单页 PDF 预览和 PNG 封面图（仅上传/审核时触发，并写入数据库）。"""
     from pathlib import Path
     import pymupdf  # type: ignore
     from app.core.database import async_session_maker
@@ -1475,7 +1476,7 @@ async def pregenerate_preview_and_cover(file_id: int) -> None:
         async with async_session_maker() as db:
             result = await db.execute(select(File).where(File.id == file_id))
             file = result.scalar_one_or_none()
-            if not file or file.status != "approved":
+            if not file or file.status == "rejected":
                 return
 
             cache_dir = Path(__file__).resolve().parent.parent.parent / "static" / "previews"
@@ -1484,8 +1485,10 @@ async def pregenerate_preview_and_cover(file_id: int) -> None:
             file_ts_epoch = file_ts.timestamp() if file_ts else 0
 
             pdf_bytes, _ = await _get_or_create_preview_pdf_bytes(file, cache_dir, file_ts_epoch)
+            bucket_preview_key = f"{CACHE_BUCKET_PREFIX}/preview-{file_id}.pdf"
             cover_path = cache_dir / f"cover-{file_id}.png"
             bucket_cover_key = f"{CACHE_BUCKET_PREFIX}/cover-{file_id}.png"
+
             if not cover_path.exists() or cover_path.stat().st_mtime < file_ts_epoch - 1:
                 png_bytes = None if qiniu_client.is_local else await qiniu_client.download_key(bucket_cover_key)
                 if not png_bytes:
@@ -1498,7 +1501,12 @@ async def pregenerate_preview_and_cover(file_id: int) -> None:
                         qiniu_client.upload_key(bucket_cover_key, png_bytes)
                 if png_bytes:
                     cover_path.write_bytes(png_bytes)
-            print(f"✓ 已自动生成预览与封面缓存: file_id={file_id}")
+
+            file.preview_key = bucket_preview_key
+            if cover_path.exists():
+                file.cover_key = bucket_cover_key
+            await db.commit()
+            print(f"✓ 已自动生成预览与封面并写入数据库: file_id={file_id}")
     except Exception as e:
         print(f"[preview] 自动预生成失败 file_id={file_id}: {e}")
 
@@ -1508,41 +1516,7 @@ async def preview_file_first_page(
     file_id: int,
     db: AsyncSession = Depends(get_db),
 ):
-    """生成文件首页预览（PDF 返回单页 PDF，Word 转首页 PDF），不消耗积分。"""
-    import io
-    from pathlib import Path
-
-    result = await db.execute(select(File).where(File.id == file_id))
-    file = result.scalar_one_or_none()
-
-    if not file:
-        raise HTTPException(status_code=404, detail="文件不存在")
-    if file.status != "approved":
-        raise HTTPException(status_code=403, detail="文件未通过审核")
-
-    cache_dir = Path(__file__).resolve().parent.parent.parent / "static" / "previews"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    file_ts = file.updated_at or file.created_at
-    file_ts_epoch = file_ts.timestamp() if file_ts else 0
-
-    final_bytes, cache_hit = await _get_or_create_preview_pdf_bytes(file, cache_dir, file_ts_epoch)
-    return StreamingResponse(
-        io.BytesIO(final_bytes),
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'inline; filename="preview-{file_id}.pdf"',
-            "Cache-Control": "private, max-age=3600",
-            "X-Preview-Cache": "hit" if cache_hit else "miss",
-        },
-    )
-
-
-@router.get("/{file_id}/cover")
-async def preview_file_cover_image(
-    file_id: int,
-    db: AsyncSession = Depends(get_db),
-):
-    """生成文件首页 PNG 封面图并缓存，供首页卡片和轮播展示。"""
+    """仅从本地缓存或数据库记录读取首页 PDF 预览，不再实时转换阻塞服务。"""
     import io
     from pathlib import Path
     from fastapi.responses import FileResponse
@@ -1556,13 +1530,60 @@ async def preview_file_cover_image(
         raise HTTPException(status_code=403, detail="文件未通过审核")
 
     cache_dir = Path(__file__).resolve().parent.parent.parent / "static" / "previews"
-    cache_dir.mkdir(parents=True, exist_ok=True)
+    preview_path = cache_dir / f"preview-{file_id}.pdf"
+    if preview_path.exists():
+        return FileResponse(
+            preview_path,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'inline; filename="preview-{file_id}.pdf"',
+                "Cache-Control": "private, max-age=3600",
+                "X-Preview-Cache": "hit",
+            },
+        )
+
+    if file.preview_key and not qiniu_client.is_local:
+        remote_pdf = await qiniu_client.download_key(file.preview_key)
+        if remote_pdf:
+            try:
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                await asyncio.to_thread(_atomic_write_bytes, preview_path, remote_pdf)
+            except Exception:
+                pass
+            return StreamingResponse(
+                io.BytesIO(remote_pdf),
+                media_type="application/pdf",
+                headers={
+                    "Content-Disposition": f'inline; filename="preview-{file_id}.pdf"',
+                    "Cache-Control": "private, max-age=3600",
+                    "X-Preview-Cache": "bucket-hit",
+                },
+            )
+
+    raise HTTPException(status_code=404, detail="暂无首页预览")
+
+
+@router.get("/{file_id}/cover")
+async def preview_file_cover_image(
+    file_id: int,
+    db: AsyncSession = Depends(get_db),
+):
+    """仅从本地缓存或数据库记录读取首页 PNG 封面图，不再实时转换阻塞服务。"""
+    import io
+    from pathlib import Path
+    from fastapi.responses import FileResponse
+
+    result = await db.execute(select(File).where(File.id == file_id))
+    file = result.scalar_one_or_none()
+
+    if not file:
+        raise HTTPException(status_code=404, detail="文件不存在")
+    if file.status != "approved":
+        raise HTTPException(status_code=403, detail="文件未通过审核")
+
+    cache_dir = Path(__file__).resolve().parent.parent.parent / "static" / "previews"
     cover_path = cache_dir / f"cover-{file_id}.png"
-
-    file_ts = file.updated_at or file.created_at
-    file_ts_epoch = file_ts.timestamp() if file_ts else 0
-
-    if cover_path.exists() and cover_path.stat().st_mtime >= file_ts_epoch - 1:
+    if cover_path.exists():
         return FileResponse(
             cover_path,
             media_type="image/png",
@@ -1572,55 +1593,24 @@ async def preview_file_cover_image(
             },
         )
 
-    bucket_cover_key = f"{CACHE_BUCKET_PREFIX}/cover-{file_id}.png"
-    async with _get_preview_lock(file_id * 100000 + 1):
-        if cover_path.exists() and cover_path.stat().st_mtime >= file_ts_epoch - 1:
-            return FileResponse(
-                cover_path,
+    if file.cover_key and not qiniu_client.is_local:
+        remote_cover = await qiniu_client.download_key(file.cover_key)
+        if remote_cover:
+            try:
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                await asyncio.to_thread(_atomic_write_bytes, cover_path, remote_cover)
+            except Exception:
+                pass
+            return StreamingResponse(
+                io.BytesIO(remote_cover),
                 media_type="image/png",
                 headers={
                     "Cache-Control": "public, max-age=86400",
-                    "X-Cover-Cache": "hit",
+                    "X-Cover-Cache": "bucket-hit",
                 },
             )
 
-        if not qiniu_client.is_local:
-            remote_cover = await qiniu_client.download_key(bucket_cover_key)
-            if remote_cover:
-                try:
-                    await asyncio.to_thread(_atomic_write_bytes, cover_path, remote_cover)
-                except Exception:
-                    pass
-                return StreamingResponse(
-                    io.BytesIO(remote_cover),
-                    media_type="image/png",
-                    headers={
-                        "Cache-Control": "public, max-age=86400",
-                        "X-Cover-Cache": "bucket-hit",
-                    },
-                )
-
-        pdf_bytes, _ = await _get_or_create_preview_pdf_bytes(file, cache_dir, file_ts_epoch)
-        png_bytes = await asyncio.to_thread(_render_pdf_cover_png_sync, pdf_bytes)
-        if not png_bytes:
-            raise HTTPException(status_code=400, detail="无法生成封面")
-
-        try:
-            await asyncio.to_thread(_atomic_write_bytes, cover_path, png_bytes)
-        except Exception as cache_err:
-            print(f"[cover] cache write failed file_id={file_id} err={cache_err}")
-
-        if not qiniu_client.is_local:
-            asyncio.create_task(_upload_cache_async(bucket_cover_key, png_bytes))
-
-        return StreamingResponse(
-            io.BytesIO(png_bytes),
-            media_type="image/png",
-            headers={
-                "Cache-Control": "public, max-age=86400",
-                "X-Cover-Cache": "miss",
-            },
-        )
+    raise HTTPException(status_code=404, detail="暂无封面预览")
 
 
 @router.get("/local-download/{file_key:path}")
