@@ -571,6 +571,7 @@ class _UploadScreenState extends State<UploadScreen> {
                                 fontSize: 14.5,
                               ),
                               padding: const EdgeInsets.symmetric(vertical: 6),
+                              scrollPadding: const EdgeInsets.only(bottom: 140),
                               decoration: null,
                               style: const TextStyle(
                                 fontSize: 15,
@@ -752,6 +753,7 @@ class _UploadScreenState extends State<UploadScreen> {
                               maxLines: 5,
                               textAlignVertical: TextAlignVertical.top,
                               padding: const EdgeInsets.symmetric(vertical: 6),
+                              scrollPadding: const EdgeInsets.only(bottom: 180),
                               decoration: null,
                               style: const TextStyle(
                                 fontSize: 14.5,
@@ -793,6 +795,12 @@ class _UploadScreenState extends State<UploadScreen> {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
+                  ),
+                ),
+                // Isolated keyboard spacer so typing/keyboard never gets covered or rebuilds form
+                Builder(
+                  builder: (ctx) => SizedBox(
+                    height: MediaQuery.viewInsetsOf(ctx).bottom,
                   ),
                 ),
               ],

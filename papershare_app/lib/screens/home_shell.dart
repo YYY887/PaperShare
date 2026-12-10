@@ -149,7 +149,8 @@ class _HomeShellState extends State<HomeShell> {
       bottomBar: GlassTabBar.bottom(
         selectedIndex: _selectedIndex,
         onTabSelected: (index) => setState(() => _selectedIndex = index),
-        scrollController: _scrollControllers[_selectedIndex],
+        scrollController:
+            _selectedIndex == 0 ? _scrollControllers[0] : null,
         selectedIconColor: const Color(0xFF111827),
         selectedLabelColor: const Color(0xFF111827),
         unselectedIconColor: const Color(0xFF6B7280),

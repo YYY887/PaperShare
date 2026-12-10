@@ -16,46 +16,55 @@ class GlassBackdrop extends StatelessWidget {
       );
     }
 
-    return Container(
-      color: Colors.white,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 220,
-            child: ShaderMask(
-              shaderCallback: (rect) => const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.white,
-                  Color(0x99FFFFFF),
-                  Colors.transparent,
-                ],
-                stops: [0.0, 0.55, 1.0],
-              ).createShader(rect),
-              blendMode: BlendMode.dstIn,
-              child: Container(
-                decoration: const BoxDecoration(
+    return RepaintBoundary(
+      child: Container(
+        color: Colors.white,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 220,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [
-                      Color(0xFFC7EBFF), // iridescent sky cyan
-                      Color(0xFFE0D7FF), // soft prism lavender
-                      Color(0xFFCFF7E8), // fresh mint glow
-                      Color(0xFFFDE4EC), // subtle warm rose highlight
+                      Color(0xFFC7EBFF),
+                      Color(0xFFE0D7FF),
+                      Color(0xFFCFF7E8),
+                      Color(0xFFFDE4EC),
                     ],
                     stops: [0.0, 0.36, 0.72, 1.0],
                   ),
                 ),
               ),
             ),
-          ),
-        ],
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 220,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.white.withValues(alpha: 0.0),
+                      Colors.white.withValues(alpha: 0.45),
+                      Colors.white,
+                    ],
+                    stops: const [0.0, 0.55, 1.0],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
