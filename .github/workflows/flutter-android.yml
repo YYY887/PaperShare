@@ -1,39 +1,43 @@
-name: PaperShare Flutter App CI/CD
+name: PaperShare Android CI/CD
 
 on:
   push:
     branches: [main]
     paths:
       - "papershare_app/**"
-      - ".github/workflows/flutter-app.yml"
+      - "!papershare_app/ios/**"
+      - ".github/workflows/flutter-android.yml"
     tags:
       - "app-v*"
+      - "android-v*"
   pull_request:
     paths:
       - "papershare_app/**"
-      - ".github/workflows/flutter-app.yml"
+      - "!papershare_app/ios/**"
+      - ".github/workflows/flutter-android.yml"
   workflow_dispatch:
     inputs:
       version:
-        description: "自定义 App 版本号（例如 v1.0.1，留空自动生成）"
+        description: "自定义版本号（例如 v1.0.1，留空自动生成）"
         required: false
         default: ""
-      publish_release:
-        description: "是否发布 GitHub Release"
+      force_rebuild:
+        description: "若该版本已发布 APK 是否强制重新打包"
         type: boolean
         required: false
-        default: true
+        default: false
 
 permissions:
   contents: write
 
 jobs:
   verify:
-    name: 代码静态分析与单元测试
+    name: 代码静态分析与测试
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.ver.outputs.version }}
       tag_name: ${{ steps.ver.outputs.tag_name }}
+      already_released: ${{ steps.check_rel.outputs.exists }}
     defaults:
       run:
         working-directory: papershare_app
@@ -47,17 +51,36 @@ jobs:
           SHORT_SHA="${GITHUB_SHA::7}"
           if [ -n "${{ github.event.inputs.version }}" ]; then
             RAW_VER="${{ github.event.inputs.version }}"
-            TAG_NAME="app-${RAW_VER#app-}"
             VERSION="${RAW_VER#app-}"
+            VERSION="${VERSION#android-}"
+            TAG_NAME="app-${VERSION}"
           elif [[ "$GITHUB_REF" == refs/tags/app-v* ]]; then
             TAG_NAME="${GITHUB_REF#refs/tags/}"
             VERSION="${TAG_NAME#app-}"
+          elif [[ "$GITHUB_REF" == refs/tags/android-v* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+            VERSION="${TAG_NAME#android-}"
           else
             VERSION="v1.0.${GITHUB_RUN_NUMBER}-${SHORT_SHA}"
             TAG_NAME="app-${VERSION}"
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: 检查该版本是否已发布 APK
+        id: check_rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event.inputs.force_rebuild }}" = "true" ]; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if gh release view "${{ steps.ver.outputs.tag_name }}" --json assets -q '.assets[].name' 2>/dev/null | grep -q '\.apk$'; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -74,10 +97,10 @@ jobs:
       - name: 运行测试 (flutter test)
         run: flutter test
 
-  build-android:
-    name: 构建 Android Release APK
+  build-and-release-android:
+    name: 构建 Android APK 并发布 Release
     needs: verify
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && needs.verify.outputs.already_released != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:
@@ -132,94 +155,10 @@ jobs:
           path: release-android/*
           retention-days: 30
 
-  build-ios:
-    name: 构建 iOS 未签名 IPA
-    needs: verify
-    if: github.event_name != 'pull_request'
-    runs-on: macos-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: papershare_app
-    steps:
-      - name: Checkout 代码
-        uses: actions/checkout@v4
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - name: 安装依赖
-        run: flutter pub get
-
-      - name: 构建 iOS Release (无签名)
-        run: |
-          BUILD_NUM="${GITHUB_RUN_NUMBER:-1}"
-          VER_NAME="${{ needs.verify.outputs.version }}"
-          VER_NAME="${VER_NAME#v}"
-          VER_NAME="${VER_NAME%%-*}"
-          flutter build ios --release --no-codesign --build-name="$VER_NAME" --build-number="$BUILD_NUM"
-
-      - name: 打包未签名 .ipa
-        run: |
-          mkdir -p ../release-ios Payload
-          cp -R build/ios/iphoneos/Runner.app Payload/
-          VER="${{ needs.verify.outputs.version }}"
-          zip -r -y "../release-ios/papershare-${VER}-unsigned.ipa" Payload
-          rm -rf Payload
-          cd ../release-ios
-          shasum -a 256 *.ipa > "papershare-${VER}-ios.sha256"
-
-      - name: 上传 iOS 构建产物
-        uses: actions/upload-artifact@v4
-        with:
-          name: papershare-ios-${{ needs.verify.outputs.version }}
-          path: release-ios/*
-          retention-days: 30
-
-  release:
-    name: 发布 GitHub Release (Android + iOS)
-    needs: [verify, build-android, build-ios]
-    if: |
-      github.event_name != 'pull_request' && (
-        startsWith(github.ref, 'refs/tags/app-v') ||
-        (github.event_name == 'workflow_dispatch' && inputs.publish_release) ||
-        github.ref == 'refs/heads/main'
-      )
-    runs-on: ubuntu-latest
-    steps:
-      - name: 下载 Android 产物
-        uses: actions/download-artifact@v4
-        with:
-          name: papershare-android-${{ needs.verify.outputs.version }}
-          path: release-all
-
-      - name: 下载 iOS 产物
-        uses: actions/download-artifact@v4
-        with:
-          name: papershare-ios-${{ needs.verify.outputs.version }}
-          path: release-all
-
-      - name: 发布 GitHub Release
+      - name: 直接发布到 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.verify.outputs.tag_name }}
-          name: PaperShare App ${{ needs.verify.outputs.version }}
+          name: PaperShare Android ${{ needs.verify.outputs.version }}
           generate_release_notes: true
-          files: release-all/*
-
-      - name: 输出构建摘要
-        run: |
-          {
-            echo "## 📱 PaperShare Flutter App 构建状态"
-            echo ""
-            echo "| 平台 | 产物 |"
-            echo "| :--- | :--- |"
-            echo "| **版本号** | \`${{ needs.verify.outputs.version }}\` |"
-            echo "| **Release Tag** | \`${{ needs.verify.outputs.tag_name }}\` |"
-            echo "| **Android 通用版** | \`papershare-${{ needs.verify.outputs.version }}-universal.apk\` |"
-            echo "| **Android arm64** | \`papershare-${{ needs.verify.outputs.version }}-arm64-v8a.apk\` |"
-            echo "| **iOS 未签名 IPA** | \`papershare-${{ needs.verify.outputs.version }}-unsigned.ipa\` |"
-          } >> "$GITHUB_STEP_SUMMARY"
+          files: release-android/*
