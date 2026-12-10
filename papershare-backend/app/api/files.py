@@ -173,7 +173,7 @@ async def process_ai_review(file_id: int, filename: str, description: str, categ
                 await db.commit()
                 print(f"AI审核完成: {filename} -> {file.status}, 原因: {reason}, 摘要: {summary}")
                 if file.status == "approved":
-                    await pregenerate_preview_and_cover(file.id)
+                    asyncio.create_task(pregenerate_preview_and_cover(file.id))
     except Exception as e:
         print(f"AI审核异常: {e}")
 
@@ -266,7 +266,7 @@ async def upload_file(
     if file_size > max_file_size:
         raise HTTPException(status_code=400, detail=f"文件大小不能超过{max_file_size_mb}MB，当前文件大小为{file_size / (1024*1024):.2f}MB")
     
-    result = qiniu_client.upload_file(content, file.filename)
+    result = await asyncio.to_thread(qiniu_client.upload_file, content, file.filename)
     if not result["success"]:
         raise HTTPException(status_code=500, detail=f"文件上传失败: {result.get('error')}")
     
@@ -316,7 +316,6 @@ async def upload_file(
         result["url"],
         enable_ai_summary
     )
-    background_tasks.add_task(pregenerate_preview_and_cover, new_file.id)
     
     return FileResponse.model_validate(new_file, from_attributes=True)
 
@@ -1392,7 +1391,8 @@ async def _generate_preview_pdf_locked(file: File, cache_path, bucket_preview_ke
                             "FONTCONFIG_FILE": str(fonts_conf),
                         })
 
-                        result = subprocess.run(
+                        result = await asyncio.to_thread(
+                            subprocess.run,
                             [
                                 soffice,
                                 "--headless",
@@ -1407,7 +1407,7 @@ async def _generate_preview_pdf_locked(file: File, cache_path, bucket_preview_ke
                             ],
                             env=env,
                             capture_output=True,
-                            timeout=90,
+                            timeout=45,
                         )
                         out_pdf = tmp / "src.pdf"
                         if result.returncode == 0 and out_pdf.exists():
@@ -1492,15 +1492,11 @@ async def pregenerate_preview_and_cover(file_id: int) -> None:
             if not cover_path.exists() or cover_path.stat().st_mtime < file_ts_epoch - 1:
                 png_bytes = None if qiniu_client.is_local else await qiniu_client.download_key(bucket_cover_key)
                 if not png_bytes:
-                    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
-                    if doc.page_count > 0:
-                        pix = doc[0].get_pixmap(matrix=pymupdf.Matrix(1.2, 1.2), alpha=False)
-                        png_bytes = pix.tobytes("png")
-                    doc.close()
+                    png_bytes = await asyncio.to_thread(_render_pdf_cover_png_sync, pdf_bytes)
                     if png_bytes and not qiniu_client.is_local:
-                        qiniu_client.upload_key(bucket_cover_key, png_bytes)
+                        await asyncio.to_thread(qiniu_client.upload_key, bucket_cover_key, png_bytes)
                 if png_bytes:
-                    cover_path.write_bytes(png_bytes)
+                    await asyncio.to_thread(_atomic_write_bytes, cover_path, png_bytes)
 
             file.preview_key = bucket_preview_key
             if cover_path.exists():
