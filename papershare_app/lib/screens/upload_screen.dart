@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
@@ -30,7 +31,6 @@ class _UploadScreenState extends State<UploadScreen> {
   bool _creatingCategory = false;
   bool _savingCategory = false;
   bool _uploading = false;
-  double _uploadProgress = 0;
 
   int? _quotaRemaining;
   int? _quotaLimit;
@@ -152,9 +152,42 @@ class _UploadScreenState extends State<UploadScreen> {
       return;
     }
 
+    FocusScope.of(context).unfocus();
     setState(() {
       _uploading = true;
-      _uploadProgress = 0;
+    });
+
+    final dialogCtrl = _UploadDialogController();
+    final rewardPoints = AppStateScope.of(context).publicConfig.uploadReward;
+    bool dialogOpen = true;
+
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      barrierLabel: 'upload_progress',
+      barrierColor: Colors.black.withValues(alpha: 0.42),
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (ctx, _, _) => _UploadProgressDialog(
+        controller: dialogCtrl,
+        rewardPoints: rewardPoints,
+        onDone: () {
+          dialogOpen = false;
+          Navigator.of(ctx).pop();
+        },
+      ),
+      transitionBuilder: (ctx, anim, _, child) {
+        final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutBack);
+        return FadeTransition(
+          opacity: anim,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.92, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    ).whenComplete(() {
+      dialogOpen = false;
+      dialogCtrl.dispose();
     });
 
     try {
@@ -176,13 +209,15 @@ class _UploadScreenState extends State<UploadScreen> {
         options: Options(receiveTimeout: const Duration(seconds: 90)),
         onSendProgress: (sent, total) {
           if (total > 0 && mounted) {
-            setState(() => _uploadProgress = sent / total);
+            final ratio = (sent / total).clamp(0.0, 1.0);
+            dialogCtrl.updateNetworkProgress(ratio);
           }
         },
       );
 
+      dialogCtrl.markCompleted();
+
       if (mounted) {
-        showAppToast(context, '上传成功！审核通过后即可获得积分奖励');
         setState(() {
           _pickedFile = null;
           _nameCtrl.clear();
@@ -191,6 +226,9 @@ class _UploadScreenState extends State<UploadScreen> {
         _fetchUploadQuota();
       }
     } catch (e) {
+      if (dialogOpen && mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+      }
       if (mounted) {
         showAppToast(context, ApiClient.extractErrorMessage(e), isError: true);
       }
@@ -203,8 +241,8 @@ class _UploadScreenState extends State<UploadScreen> {
   Widget build(BuildContext context) {
     final appState = AppStateScope.of(context);
     final isDark = appState.isDark;
-    final topPad = MediaQuery.paddingOf(context).top + 54;
-    final bottomPad = MediaQuery.paddingOf(context).bottom + 100;
+    final topPad = MediaQuery.paddingOf(context).top + 48;
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 96;
 
     if (!appState.isLoggedIn) {
       return Container(
@@ -288,11 +326,13 @@ class _UploadScreenState extends State<UploadScreen> {
     final isPdf =
         (_pickedFile?.name.toLowerCase().endsWith('.pdf') ?? false);
 
-    return Container(
-      color: const Color(0xFFF6F7F9),
-      child: SingleChildScrollView(
-        controller: widget.scrollController,
-        padding: EdgeInsets.fromLTRB(16, topPad + 8, 16, bottomPad),
+    return RepaintBoundary(
+      child: Container(
+        color: const Color(0xFFF6F7F9),
+        child: SingleChildScrollView(
+          controller: widget.scrollController,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: EdgeInsets.fromLTRB(16, topPad, 16, bottomPad),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
@@ -707,11 +747,9 @@ class _UploadScreenState extends State<UploadScreen> {
                     padding: EdgeInsets.zero,
                     onPressed: _uploading ? null : _submitUpload,
                     child: _uploading
-                        ? Text(
-                            _uploadProgress >= 0.99
-                                ? '服务器处理中，请稍候...'
-                                : '上传中 ${(_uploadProgress * 100).toInt()}%...',
-                            style: const TextStyle(
+                        ? const Text(
+                            '正在上传...',
+                            style: TextStyle(
                               color: Colors.white,
                               fontSize: 15,
                               fontWeight: FontWeight.w600,
@@ -729,6 +767,246 @@ class _UploadScreenState extends State<UploadScreen> {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    ),
+    );
+  }
+}
+
+class _UploadDialogController extends ChangeNotifier {
+  double _networkRatio = 0;
+  bool _completed = false;
+  bool _disposed = false;
+
+  double get networkRatio => _networkRatio;
+  bool get completed => _completed;
+
+  void updateNetworkProgress(double ratio) {
+    if (_disposed) return;
+    _networkRatio = ratio;
+    notifyListeners();
+  }
+
+  void markCompleted() {
+    if (_disposed) return;
+    _completed = true;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
+
+class _UploadProgressDialog extends StatefulWidget {
+  final _UploadDialogController controller;
+  final int rewardPoints;
+  final VoidCallback onDone;
+
+  const _UploadProgressDialog({
+    required this.controller,
+    required this.rewardPoints,
+    required this.onDone,
+  });
+
+  @override
+  State<_UploadProgressDialog> createState() => _UploadProgressDialogState();
+}
+
+class _UploadProgressDialogState extends State<_UploadProgressDialog> {
+  Timer? _timer;
+  double _displayProgress = 0.02;
+  bool _showThankYou = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+    _timer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      if (!mounted) return;
+      if (widget.controller.completed) {
+        if (!_showThankYou) {
+          setState(() => _displayProgress = 1.0);
+          Future.delayed(const Duration(milliseconds: 280), () {
+            if (mounted) {
+              setState(() => _showThankYou = true);
+            }
+          });
+        }
+        _timer?.cancel();
+        return;
+      }
+
+      // Map real network upload to 0..0.55, then creep smoothly toward 0.95
+      final netTarget = (widget.controller.networkRatio * 0.55).clamp(0.02, 0.55);
+      setState(() {
+        if (widget.controller.networkRatio < 0.98) {
+          _displayProgress += (netTarget - _displayProgress) * 0.25;
+        } else {
+          final target = _displayProgress < 0.55 ? 0.55 : 0.95;
+          _displayProgress += (target - _displayProgress) * 0.035;
+        }
+      });
+    });
+  }
+
+  void _onControllerChanged() {
+    if (widget.controller.completed && mounted && !_showThankYou) {
+      setState(() => _displayProgress = 1.0);
+      Future.delayed(const Duration(milliseconds: 260), () {
+        if (mounted) setState(() => _showThankYou = true);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  String get _stageText {
+    if (_displayProgress < 0.55) return '正在上传资料...';
+    if (_displayProgress < 0.80) return '服务器正在解析与校验文件...';
+    return '正在生成内容摘要，即将完成...';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = (_displayProgress * 100).clamp(1, 100).toInt();
+
+    return Center(
+      child: Material(
+        color: Colors.transparent,
+        child: Container(
+          width: 300,
+          padding: const EdgeInsets.fromLTRB(24, 26, 24, 22),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.12),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 260),
+            switchInCurve: Curves.easeOutCubic,
+            child: _showThankYou
+                ? Column(
+                    key: const ValueKey('done'),
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 56,
+                        height: 56,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFECFDF5),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          CupertinoIcons.checkmark_alt_circle_fill,
+                          size: 34,
+                          color: Color(0xFF10B981),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      const Text(
+                        '感谢你的分享！',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF111827),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '资料已提交审核，审核通过后将自动奖励 ${widget.rewardPoints} 积分',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          height: 1.5,
+                          color: Color(0xFF6B7280),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 44,
+                        child: CupertinoButton(
+                          padding: EdgeInsets.zero,
+                          color: const Color(0xFF111827),
+                          borderRadius: BorderRadius.circular(12),
+                          onPressed: widget.onDone,
+                          child: const Text(
+                            '完成',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    key: const ValueKey('uploading'),
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 64,
+                        height: 64,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            CircularProgressIndicator(
+                              value: _displayProgress,
+                              strokeWidth: 4.5,
+                              color: const Color(0xFF111827),
+                              backgroundColor: const Color(0xFFF3F4F6),
+                            ),
+                            Text(
+                              '$pct%',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF111827),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        _stageText,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF111827),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          value: _displayProgress,
+                          minHeight: 5,
+                          color: const Color(0xFF111827),
+                          backgroundColor: const Color(0xFFF3F4F6),
+                        ),
+                      ),
+                    ],
+                  ),
           ),
         ),
       ),

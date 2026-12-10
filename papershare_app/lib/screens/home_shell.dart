@@ -50,6 +50,7 @@ class _HomeShellState extends State<HomeShell> {
 
     return GlassScaffold(
       resizeToAvoidBottomInset: false,
+      edgeFade: false,
       background: GlassBackdrop(isDark: isDark),
       backgroundColor:
           isDark ? const Color(0xFF1E1F24) : const Color(0xFFFFFFFF),

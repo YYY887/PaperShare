@@ -318,23 +318,7 @@ class _ProfileRecordsScreenState extends State<ProfileRecordsScreen> {
               return _LocalDownloadGridCard(
                 entry: entry,
                 isDark: isDark,
-                onTap: () {
-                  if (entry.fileId > 0) {
-                    Navigator.of(context).push(
-                      CupertinoPageRoute(
-                        builder: (_) => FileDetailScreen(
-                          initialFile: FileItem(
-                            id: entry.fileId,
-                            name: entry.fileName,
-                            fileSize: entry.fileSize,
-                          ),
-                        ),
-                      ),
-                    );
-                  } else {
-                    _openLocalFile(entry);
-                  }
-                },
+                onTap: () => _openLocalFile(entry),
                 onMore: () => _showFileActions(entry),
               );
             },

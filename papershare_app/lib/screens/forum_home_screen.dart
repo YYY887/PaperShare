@@ -40,6 +40,7 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
   int _slideDirection = 1;
   int _sortMode = 0; // 0: 默认, 1: 最多下载, 2: 最多点赞
   String _searchQuery = '';
+  bool _searchFocused = false;
   bool _loading = true;
   bool _loadingMore = false;
   bool _hasMore = true;
@@ -111,7 +112,9 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
     _searchController.selection = TextSelection.fromPosition(
       TextPosition(offset: q.length),
     );
+    FocusScope.of(context).unfocus();
     setState(() {
+      _searchFocused = false;
       _searchQuery = q;
       if (_selectedCategoryId == _recommendId) {
         _selectedCategoryId = _allId;
@@ -489,6 +492,7 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
         edgeOffset: topPad,
         child: CustomScrollView(
           controller: widget.scrollController,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           physics: const AlwaysScrollableScrollPhysics(
             parent: BouncingScrollPhysics(),
           ),
@@ -500,81 +504,102 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Search Bar using liquid_glass_widgets
-                    GlassSearchBar(
-                      controller: _searchController,
-                      placeholder: '搜索课程资料、试卷、笔记...',
-                      useOwnLayer: true,
-                      settings: AppColors.glassSettings(isDark),
-                      onChanged: _onSearchChanged,
-                      onSubmitted: (v) {
-                        _saveSearchHistory(v);
-                        _onSearchChanged(v);
+                    Focus(
+                      onFocusChange: (hasFocus) {
+                        if (mounted && _searchFocused != hasFocus) {
+                          setState(() => _searchFocused = hasFocus);
+                        }
                       },
+                      child: GlassSearchBar(
+                        controller: _searchController,
+                        placeholder: '搜索课程资料、试卷、笔记...',
+                        useOwnLayer: true,
+                        settings: AppColors.glassSettings(isDark),
+                        onChanged: _onSearchChanged,
+                        onSubmitted: (v) {
+                          _saveSearchHistory(v);
+                          _onSearchChanged(v);
+                          FocusScope.of(context).unfocus();
+                        },
+                      ),
                     ),
-                    if (_searchHistory.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        height: 28,
-                        child: Row(
-                          children: [
-                            Icon(
-                              CupertinoIcons.clock,
-                              size: 13,
-                              color: AppColors.textSecondary(isDark),
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: ListView.separated(
-                                scrollDirection: Axis.horizontal,
-                                itemCount: _searchHistory.length,
-                                separatorBuilder: (_, _) =>
-                                    const SizedBox(width: 6),
-                                itemBuilder: (context, idx) {
-                                  final item = _searchHistory[idx];
-                                  return GestureDetector(
-                                    onTap: () => _applyHistoryQuery(item),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 4,
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOut,
+                      child: (_searchFocused && _searchHistory.isNotEmpty)
+                          ? Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: SizedBox(
+                                height: 28,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      CupertinoIcons.clock,
+                                      size: 13,
+                                      color: AppColors.textSecondary(isDark),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Expanded(
+                                      child: ListView.separated(
+                                        scrollDirection: Axis.horizontal,
+                                        itemCount: _searchHistory.length,
+                                        separatorBuilder: (_, _) =>
+                                            const SizedBox(width: 6),
+                                        itemBuilder: (context, idx) {
+                                          final item = _searchHistory[idx];
+                                          return GestureDetector(
+                                            onTap: () =>
+                                                _applyHistoryQuery(item),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                                vertical: 4,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFF3F4F6),
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                  AppRadius.pill,
+                                                ),
+                                              ),
+                                              alignment: Alignment.center,
+                                              child: Text(
+                                                item,
+                                                style: AppText.caption(
+                                                  isDark,
+                                                  color: AppColors.textPrimary(
+                                                    isDark,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        },
                                       ),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFF3F4F6),
-                                        borderRadius: BorderRadius.circular(
-                                          AppRadius.pill,
+                                    ),
+                                    GestureDetector(
+                                      onTap: _clearSearchHistory,
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
                                         ),
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        item,
-                                        style: AppText.caption(
-                                          isDark,
-                                          color: AppColors.textPrimary(isDark),
+                                        child: Text(
+                                          '清空',
+                                          style: AppText.caption(
+                                            isDark,
+                                            color:
+                                                AppColors.textSecondary(isDark),
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  );
-                                },
-                              ),
-                            ),
-                            GestureDetector(
-                              onTap: _clearSearchHistory,
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 6),
-                                child: Text(
-                                  '清空',
-                                  style: AppText.caption(
-                                    isDark,
-                                    color: AppColors.textSecondary(isDark),
-                                  ),
+                                  ],
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                            )
+                          : const SizedBox.shrink(),
+                    ),
                     const SizedBox(height: 12),
 
                   // Announcement Banner (dismissible per DESIGN.md §6.2)
