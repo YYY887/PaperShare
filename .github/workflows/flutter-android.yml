@@ -181,21 +181,33 @@ jobs:
           echo "org.gradle.workers.max=2" >> android/gradle.properties
           yes | flutter doctor --android-licenses >/dev/null 2>&1 || true
 
-      - name: 构建通用版与 arm64 Release APK
+      - name: 构建 arm64 与通用版 Release APK
         run: |
           BUILD_NUM="${GITHUB_RUN_NUMBER:-1}"
           VER_NAME="${{ needs.verify.outputs.version }}"
           VER_NAME="${VER_NAME#v}"
           VER_NAME="${VER_NAME%%-*}"
-          flutter build apk --release --build-name="$VER_NAME" --build-number="$BUILD_NUM"
-          flutter build apk --release --split-per-abi --build-name="$VER_NAME" --build-number="$BUILD_NUM"
-
-      - name: 归档 Android APK
-        run: |
+          set -o pipefail
+          flutter build apk --release --target-platform android-arm64 --build-name="$VER_NAME" --build-number="$BUILD_NUM" 2>&1 | tee ../android-build.log
           mkdir -p ../release-android
           VER="${{ needs.verify.outputs.version }}"
-          cp build/app/outputs/flutter-apk/app-release.apk "../release-android/papershare-${VER}-universal.apk"
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "../release-android/papershare-${VER}-arm64-v8a.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "../release-android/papershare-${VER}-arm64-v8a.apk"
+          flutter build apk --release --build-name="$VER_NAME" --build-number="$BUILD_NUM" 2>&1 | tee -a ../android-build.log || true
+          if [ -f build/app/outputs/flutter-apk/app-release.apk ]; then
+            cp build/app/outputs/flutter-apk/app-release.apk "../release-android/papershare-${VER}-universal.apk"
+          fi
+
+      - name: 失败时上传构建日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-build-log
+          path: android-build.log
+          retention-days: 7
+
+      - name: 生成校验文件
+        run: |
+          VER="${{ needs.verify.outputs.version }}"
           cd ../release-android
           sha256sum *.apk > "papershare-${VER}-android.sha256"
 

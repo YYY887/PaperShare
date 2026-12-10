@@ -69,6 +69,15 @@ class PaperShareApp extends StatelessWidget {
           scaffoldBackgroundColor: const Color(0xFF1E1F24),
           useMaterial3: true,
         ),
+        builder: (context, child) {
+          return Material(
+            type: MaterialType.transparency,
+            child: DefaultTextStyle.merge(
+              style: const TextStyle(decoration: TextDecoration.none),
+              child: child ?? const SizedBox.shrink(),
+            ),
+          );
+        },
         home: SplashScreen(
           initFuture: initFuture ?? Future<void>.value(),
         ),
