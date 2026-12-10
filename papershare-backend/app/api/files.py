@@ -1713,6 +1713,8 @@ async def pregenerate_preview_and_cover(file_id: int, force: bool = False) -> Op
             file.preview_key = bucket_preview_key
             if cover_path.exists():
                 file.cover_key = bucket_cover_key
+            if force:
+                file.updated_at = datetime.utcnow()
             await db.commit()
             print(f"✓ 已自动生成预览与封面并写入数据库: file_id={file_id}")
             return {
@@ -1838,7 +1840,7 @@ async def preview_file_cover_image(
             cover_path,
             media_type="image/png",
             headers={
-                "Cache-Control": "public, max-age=86400",
+                "Cache-Control": "public, max-age=0, must-revalidate",
                 "X-Cover-Cache": "hit",
             },
         )
@@ -1855,7 +1857,7 @@ async def preview_file_cover_image(
                 io.BytesIO(remote_cover),
                 media_type="image/png",
                 headers={
-                    "Cache-Control": "public, max-age=86400",
+                    "Cache-Control": "public, max-age=0, must-revalidate",
                     "X-Cover-Cache": "bucket-hit",
                 },
             )
