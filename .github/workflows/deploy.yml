@@ -3,6 +3,9 @@ name: PaperShare CI/CD
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "papershare_app/**"
+      - ".github/workflows/flutter-*.yml"
     tags: ["v*"]
   workflow_dispatch:
     inputs:
