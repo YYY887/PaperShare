@@ -142,9 +142,17 @@ CONTENT_REVIEW_PROMPT = """你是学习资料共享平台的资料审核助手�
 
 
 async def download_file_content(file_url: str) -> Optional[bytes]:
-    """下载文件内容（本地存储模式直接从磁盘读取）。"""
+    """下载文件内容（支持待审本地文件 pending://、本地存储以及远程 URL）。"""
+    from pathlib import Path
     from urllib.parse import unquote, urlparse
     from .qiniu_client import qiniu_client
+
+    if file_url and file_url.startswith("pending://"):
+        pending_name = Path(file_url[len("pending://"):]).name
+        pending_path = Path(__file__).resolve().parent.parent.parent / "static" / "pending_uploads" / pending_name
+        if pending_path.exists() and pending_path.is_file():
+            return pending_path.read_bytes()
+        return None
 
     if qiniu_client.is_local and file_url:
         parsed_path = urlparse(file_url).path if "://" in file_url else file_url.split("?", 1)[0]

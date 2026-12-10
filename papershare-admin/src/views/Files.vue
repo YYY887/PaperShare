@@ -32,6 +32,23 @@
     <!-- 列表视图 -->
     <el-table v-if="viewMode === 'list'" :data="files" v-loading="loading" stripe>
       <el-table-column prop="id" label="ID" width="70" />
+      <el-table-column label="预览图" width="84">
+        <template #default="{ row }">
+          <el-image
+            :src="getCoverUrl(row.id)"
+            :preview-src-list="[getCoverUrl(row.id)]"
+            preview-teleported
+            fit="cover"
+            style="width: 48px; height: 64px; border-radius: 6px; border: 1px solid var(--el-border-color-lighter); background: #fff;"
+          >
+            <template #error>
+              <div style="width: 48px; height: 64px; display: flex; align-items: center; justify-content: center; color: #909399; font-size: 11px; background: var(--el-fill-color-light);">
+                无图
+              </div>
+            </template>
+          </el-image>
+        </template>
+      </el-table-column>
       <el-table-column prop="name" label="文件名" min-width="200" show-overflow-tooltip />
       <el-table-column prop="category" label="分类" width="100">
         <template #default="{ row }">{{ row.category || '未分类' }}</template>
@@ -50,9 +67,15 @@
       <el-table-column label="上传时间" width="170">
         <template #default="{ row }">{{ formatDate(row.created_at) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="260" fixed="right">
+      <el-table-column label="操作" width="320" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="previewFile(row)">预览</el-button>
+          <el-button
+            link
+            type="success"
+            :loading="previewGenLoadingId === row.id"
+            @click="handleGeneratePreview(row)"
+          >生成预览</el-button>
           <el-button link type="info" @click="openEditDialog(row)">编辑</el-button>
           <el-button
             link
@@ -78,7 +101,17 @@
       <div class="file-card" v-for="item in files" :key="item.id">
         <div class="card-header">
           <div class="file-icon">
-            <el-icon :size="24"><Document /></el-icon>
+            <el-image
+              :src="getCoverUrl(item.id)"
+              :preview-src-list="[getCoverUrl(item.id)]"
+              preview-teleported
+              fit="cover"
+              style="width: 44px; height: 58px; border-radius: 6px;"
+            >
+              <template #error>
+                <el-icon :size="24"><Document /></el-icon>
+              </template>
+            </el-image>
           </div>
           <div class="status-tags">
             <el-tag :type="statusType(item.status)" size="small">{{ statusText(item.status) }}</el-tag>
@@ -110,6 +143,12 @@
         </div>
         <div class="card-actions">
           <el-button size="small" @click="previewFile(item)">预览</el-button>
+          <el-button
+            size="small"
+            type="success"
+            :loading="previewGenLoadingId === item.id"
+            @click="handleGeneratePreview(item)"
+          >生成预览</el-button>
           <el-button size="small" type="info" @click="openEditDialog(item)">编辑</el-button>
           <el-button
             size="small"
@@ -320,6 +359,27 @@ const handleAIReview = async (item) => {
     aiLogDialogVisible.value = true
   } finally {
     aiReviewLoadingId.value = null
+  }
+}
+
+const previewGenLoadingId = ref(null)
+const coverVersions = ref({})
+const getCoverUrl = (id) => {
+  const token = localStorage.getItem('admin_token') || ''
+  const v = coverVersions.value[id] || 0
+  return `/api/files/${id}/cover?token=${encodeURIComponent(token)}&v=${v}`
+}
+
+const handleGeneratePreview = async (item) => {
+  previewGenLoadingId.value = item.id
+  try {
+    await adminApi.generateFilePreview(item.id)
+    coverVersions.value = { ...coverVersions.value, [item.id]: Date.now() }
+    ElMessage.success('预览图已生成并刷新')
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.detail || '生成预览图失败')
+  } finally {
+    previewGenLoadingId.value = null
   }
 }
 

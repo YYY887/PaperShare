@@ -21,6 +21,7 @@ import ProfileRankingPage from "@/pages/profile/ranking";
 import ProfileSettingsPage from "@/pages/profile/settings";
 import { PageLoader } from "@/components/page-loader";
 import { WechatBrowserTip } from "@/components/wechat-browser-tip";
+import { AndroidAppTip } from "@/components/android-app-tip";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -44,6 +45,7 @@ function App() {
   return (
     <>
       <WechatBrowserTip />
+      <AndroidAppTip />
       <Routes>
       <Route element={<LoginPage />} path="/login" />
       <Route element={<IndexPage />} path="/" />

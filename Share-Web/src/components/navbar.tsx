@@ -4,10 +4,11 @@ import clsx from "clsx";
 import { Button } from "@heroui/react/button";
 import { Avatar } from "@heroui/react/avatar";
 import { motion } from "motion/react";
-import { LogOut, ShieldCheck } from "lucide-react";
+import { LogOut, ShieldCheck, Smartphone } from "lucide-react";
 
 import { siteConfig } from "@/config/site";
 import { ThemeSwitch } from "@/components/theme-switch";
+import { AppDownloadModal } from "@/components/app-download-modal";
 import { useAuth } from "@/contexts/AuthContext";
 import { avatarUrl } from "@/utils/format";
 import api from "@/utils/api";
@@ -20,6 +21,7 @@ export const Navbar = () => {
   const location = useLocation();
   const { user, logout } = useAuth();
   const [pendingReviewCount, setPendingReviewCount] = useState(0);
+  const [appModalOpen, setAppModalOpen] = useState(false);
 
   useEffect(() => {
     if (!user?.is_admin) {
@@ -113,6 +115,14 @@ export const Navbar = () => {
         </div>
 
         <div className="hidden items-center gap-2 sm:flex">
+          <button
+            type="button"
+            onClick={() => setAppModalOpen(true)}
+            className="hidden items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-[12px] font-medium text-default-600 transition-colors hover:border-sky-500/40 hover:text-foreground md:inline-flex"
+          >
+            <Smartphone className="h-3.5 w-3.5 text-sky-500" strokeWidth={2} />
+            <span>客户端</span>
+          </button>
           <WeatherWidget />
           <ThemeSwitch />
           {user ? (
@@ -220,6 +230,10 @@ export const Navbar = () => {
           )}
         </div>
       </div>
+      <AppDownloadModal
+        open={appModalOpen}
+        onClose={() => setAppModalOpen(false)}
+      />
     </nav>
   );
 };

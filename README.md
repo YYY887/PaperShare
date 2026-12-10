@@ -13,9 +13,22 @@
 [![MySQL](https://img.shields.io/badge/MySQL-aiomysql-4479A1?logo=mysql&logoColor=white)](https://www.mysql.com/)
 [![CI/CD](https://img.shields.io/github/actions/workflow/status/YYY887/PaperShare/deploy.yml?label=CI%2FCD&logo=githubactions)](https://github.com/YYY887/PaperShare/actions)
 
-**在线体验**：[https://share.qianqiu.dev](https://share.qianqiu.dev)
+**在线体验**：[https://share.qianqiu.dev](https://share.qianqiu.dev) · **项目官网**：[https://share.qianqiu.dev/show](https://share.qianqiu.dev/show) · **客户端下载**：[GitHub Releases](https://github.com/YYY887/PaperShare/releases)
 
 </div>
+
+---
+
+## 移动端 App 下载（Android & iOS）
+
+除 Web 端响应式访问外，项目已在 [GitHub Releases](https://github.com/YYY887/PaperShare/releases) 提供原生移动端安装包：
+
+| 平台 | 安装包类型 | 获取方式与说明 |
+| :--- | :--- | :--- |
+| **Android** | `.apk` 安装包 | 前往 [GitHub Releases](https://github.com/YYY887/PaperShare/releases) 下载最新 Android APK 直接安装使用，浏览与下载资料更顺滑 |
+| **iOS** | `.ipa` 安装包（未签名） | 前往 [GitHub Releases](https://github.com/YYY887/PaperShare/releases) 下载最新 `*-unsigned.ipa`，可通过 AltStore / TrollStore / 个人签名工具自签安装 |
+
+> 也可以在网页端 PC 首页右上角或 `/show` 官网页面直接扫码下载客户端。
 
 ---
 

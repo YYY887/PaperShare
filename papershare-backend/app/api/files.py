@@ -118,6 +118,72 @@ def _check_and_record_download_rate_limit(user_id: int, file_id: int) -> None:
     _DOWNLOAD_RATE_BUCKETS[user_id] = recent
 
 
+from pathlib import Path
+
+PENDING_UPLOAD_DIR = Path(__file__).resolve().parent.parent.parent / "static" / "pending_uploads"
+
+
+def _get_pending_file_path(file: File) -> Optional[Path]:
+    url = getattr(file, "file_url", None) or ""
+    if not url.startswith("pending://"):
+        return None
+    safe_name = Path(url[len("pending://"):]).name
+    if not safe_name:
+        return None
+    return PENDING_UPLOAD_DIR / safe_name
+
+
+def _cleanup_pending_file(file: File) -> None:
+    pending_path = _get_pending_file_path(file)
+    if pending_path and pending_path.exists():
+        try:
+            pending_path.unlink(missing_ok=True)
+        except Exception as e:
+            print(f"[cleanup] 删除本地待审文件失败 {pending_path}: {e}")
+
+
+async def _publish_approved_file_to_storage(file_id: int) -> None:
+    """审核通过后：生成预览与封面 -> 源文件与预览图一起上传至存储端 -> 清理本地待审文件。"""
+    from app.core.database import async_session_maker
+
+    try:
+        async with async_session_maker() as db:
+            file = await db.scalar(select(File).where(File.id == file_id))
+            if not file or file.status != "approved":
+                return
+
+            pending_path = _get_pending_file_path(file)
+            if pending_path:
+                if not pending_path.exists():
+                    print(f"[publish] 待审源文件缺失 file_id={file_id}: {pending_path}")
+                    return
+
+                # 1. 先生成预览 PDF 与封面 PNG（若为云端存储，pregenerate 会直接写入云端 缓存图/）
+                await pregenerate_preview_and_cover(file_id, force=True)
+
+                # 2. 将源文件上传到最终存储端（七牛云或本地正式目录）
+                content = await asyncio.to_thread(pending_path.read_bytes)
+                target_name = file.qiniu_key or file.name
+                upload_res = await asyncio.to_thread(qiniu_client.upload_file, content, target_name)
+                if not upload_res.get("success"):
+                    print(f"[publish] 上传存储端失败 file_id={file_id}: {upload_res.get('error')}")
+                    return
+
+                await db.refresh(file)
+                file.qiniu_key = upload_res["key"]
+                file.file_url = upload_res["url"]
+                await db.commit()
+
+                # 3. 清理本地临时待审源文件
+                _cleanup_pending_file(file)
+                print(f"✓ 审核通过并已同步至存储端、清理本地临时文件: file_id={file_id}")
+            else:
+                if not file.cover_key or not file.preview_key:
+                    await pregenerate_preview_and_cover(file_id, force=True)
+    except Exception as e:
+        print(f"[publish] 发布至存储端失败 file_id={file_id}: {e}")
+
+
 async def process_ai_review(file_id: int, filename: str, description: str, category: str, file_type: str, file_size: int, file_url: str, enable_ai_summary: bool = True, force_regenerate_desc: bool = False):
     """后台任务：AI 审核文件（会下载并读取文件内容）
     
@@ -173,7 +239,7 @@ async def process_ai_review(file_id: int, filename: str, description: str, categ
                 await db.commit()
                 print(f"AI审核完成: {filename} -> {file.status}, 原因: {reason}, 摘要: {summary}")
                 if file.status == "approved":
-                    asyncio.create_task(pregenerate_preview_and_cover(file.id))
+                    asyncio.create_task(_publish_approved_file_to_storage(file.id))
     except Exception as e:
         print(f"AI审核异常: {e}")
 
@@ -266,10 +332,6 @@ async def upload_file(
     if file_size > max_file_size:
         raise HTTPException(status_code=400, detail=f"文件大小不能超过{max_file_size_mb}MB，当前文件大小为{file_size / (1024*1024):.2f}MB")
     
-    result = await asyncio.to_thread(qiniu_client.upload_file, content, file.filename)
-    if not result["success"]:
-        raise HTTPException(status_code=500, detail=f"文件上传失败: {result.get('error')}")
-    
     # 验证分类ID是否有效
     if category_id:
         from app.models import Category
@@ -277,26 +339,35 @@ async def upload_file(
         cat = cat_result.scalar_one_or_none()
         if not cat:
             raise HTTPException(status_code=400, detail="分类不存在")
-    
+
+    # 先保存到服务器本地待审目录，审核通过后再上传至存储端
+    safe_key = qiniu_client._safe_key(file.filename or name)
     new_file = File(
         name=name,
         description=description,
         category_id=category_id,
-        qiniu_key=result["key"],
-        file_url=result["url"],
+        qiniu_key=safe_key,
+        file_url="pending://init",
         file_size=file_size,
         file_type=file.content_type,
         uploader_id=current_user.id,
-        status="pending"
+        status="pending",
     )
     db.add(new_file)
+    await db.flush()
+
+    PENDING_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    pending_filename = f"{new_file.id}_{Path(safe_key).name}"
+    pending_path = PENDING_UPLOAD_DIR / pending_filename
+    await asyncio.to_thread(_atomic_write_bytes, pending_path, content)
+
+    new_file.file_url = f"pending://{pending_filename}"
     await db.commit()
     await db.refresh(new_file)
-    
-    # 添加后台任务：AI 自动审核（传入文件URL以便读取内容）
-    # ai_summary 参数控制是否生成摘要
+
+    # 添加后台任务：AI 自动审核（直接读取本地待审文件）
     enable_ai_summary = ai_summary == "1"
-    
+
     # 获取分类名称用于AI审核
     category_name = ""
     if category_id:
@@ -304,7 +375,7 @@ async def upload_file(
         cat = cat_result.scalar_one_or_none()
         if cat:
             category_name = cat.name
-    
+
     background_tasks.add_task(
         process_ai_review,
         new_file.id,
@@ -313,10 +384,10 @@ async def upload_file(
         category_name,
         file.content_type or "",
         file_size,
-        result["url"],
-        enable_ai_summary
+        new_file.file_url,
+        enable_ai_summary,
     )
-    
+
     return FileResponse.model_validate(new_file, from_attributes=True)
 
 @router.get("/my", response_model=list[FileResponse])
@@ -584,8 +655,10 @@ async def review_file(
                     file.name,
                     upload_reward
                 )
-    # 审核不通过，扣除上传者2积分，并检查是否需要封禁
+        background_tasks.add_task(_publish_approved_file_to_storage, file.id)
+    # 审核不通过，扣除上传者2积分，清理本地待审文件（不上传云端），并检查是否需要封禁
     elif review.status == "rejected":
+        _cleanup_pending_file(file)
         uploader_result = await db.execute(select(User).where(User.id == file.uploader_id))
         uploader = uploader_result.scalar_one_or_none()
         
@@ -820,6 +893,8 @@ async def ai_review_file_endpoint(
         file.reject_reason = reason
 
     await db.commit()
+    if file.status == "approved":
+        asyncio.create_task(_publish_approved_file_to_storage(file.id))
 
     return {
         "success": approved is not None,
@@ -924,12 +999,98 @@ async def download_file(
     download_url = qiniu_client.get_file_url(
         file.qiniu_key, attname=download_name or None
     )
+    from datetime import timedelta
+    from app.core.security import create_access_token
+
+    stream_ticket = create_access_token(
+        {
+            "sub": str(current_user.id),
+            "file_id": file_id,
+            "scope": "download_stream",
+        },
+        expires_delta=timedelta(minutes=5),
+    )
     return {
-        "success": True, 
-        "download_url": download_url, 
+        "success": True,
+        "download_url": download_url,
+        "stream_url": f"/files/{file_id}/stream?ticket={stream_ticket}",
+        "download_name": download_name or f"file-{file_id}",
         "remaining_points": current_user.points,
-        "is_new_download": not already_downloaded  # 是否首次下载
+        "is_new_download": not already_downloaded,  # 是否首次下载
     }
+
+
+@router.get("/{file_id}/stream")
+async def stream_download_file(
+    file_id: int,
+    ticket: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """强制触发浏览器下载的流式接口（解决 iOS Safari 自动预览 PDF 无法转存问题）。"""
+    from urllib.parse import quote
+    from app.core.security import decode_token
+
+    payload = decode_token(ticket)
+    if (
+        not payload
+        or payload.get("scope") != "download_stream"
+        or int(payload.get("file_id") or 0) != file_id
+    ):
+        raise HTTPException(status_code=403, detail="下载凭证无效或已过期，请重新点击下载")
+
+    result = await db.execute(select(File).where(File.id == file_id))
+    file = result.scalar_one_or_none()
+    if not file or file.status != "approved":
+        raise HTTPException(status_code=404, detail="文件不存在或未通过审核")
+
+    download_name = (file.name or "").strip() or f"file-{file_id}"
+    if "." not in download_name and "." in (file.qiniu_key or ""):
+        ext = file.qiniu_key.rsplit(".", 1)[-1]
+        download_name = f"{download_name}.{ext}"
+    encoded_name = quote(download_name)
+    headers = {
+        "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_name}",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+    }
+
+    if qiniu_client.is_local:
+        try:
+            target = qiniu_client._resolve_local_path(file.qiniu_key)
+        except Exception:
+            raise HTTPException(status_code=400, detail="非法文件路径")
+        if not target.exists() or not target.is_file():
+            raise HTTPException(status_code=404, detail="文件不存在")
+
+        def _iter_local():
+            with target.open("rb") as f:
+                while True:
+                    chunk = f.read(65536)
+                    if not chunk:
+                        break
+                    yield chunk
+
+        return StreamingResponse(
+            _iter_local(),
+            media_type="application/octet-stream",
+            headers=headers,
+        )
+
+    signed_url = qiniu_client.get_file_url(file.qiniu_key, attname=download_name)
+    import httpx
+
+    async def _iter_remote():
+        async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
+            async with client.stream("GET", signed_url) as resp:
+                resp.raise_for_status()
+                async for chunk in resp.aiter_bytes(65536):
+                    yield chunk
+
+    return StreamingResponse(
+        _iter_remote(),
+        media_type="application/octet-stream",
+        headers=headers,
+    )
 
 async def delete_file_completely(db: AsyncSession, file: File) -> None:
     """删除文件及其所有关联记录（点赞、评论、下载记录、积分记录）和存储/缓存文件。"""
@@ -942,7 +1103,9 @@ async def delete_file_completely(db: AsyncSession, file: File) -> None:
     await db.execute(delete(DownloadRecord).where(DownloadRecord.file_id == file_id))
     await db.execute(delete(PointRecord).where(PointRecord.related_file_id == file_id))
 
-    if file.qiniu_key:
+    if (file.file_url or "").startswith("pending://"):
+        _cleanup_pending_file(file)
+    elif file.qiniu_key:
         qiniu_client.delete_file(file.qiniu_key)
 
     try:
@@ -1000,6 +1163,12 @@ def _register_cjk_font() -> str:
         # macOS
         "/System/Library/Fonts/PingFang.ttc",
         "/System/Library/Fonts/STHeiti Light.ttc",
+        # Windows 原生路径
+        r"C:\Windows\Fonts\simhei.ttf",
+        r"C:\Windows\Fonts\Deng.ttf",
+        r"C:\Windows\Fonts\msyh.ttc",
+        r"C:\Windows\Fonts\simsun.ttc",
+        r"C:\Windows\Fonts\simkai.ttf",
         # Windows (WSL)
         "/mnt/c/Windows/Fonts/msyh.ttc",
         "/mnt/c/Windows/Fonts/simsun.ttc",
@@ -1007,7 +1176,10 @@ def _register_cjk_font() -> str:
     for fp in font_paths:
         if os.path.exists(fp):
             try:
-                pdfmetrics.registerFont(TTFont("CJK", fp))
+                if fp.lower().endswith(".ttc"):
+                    pdfmetrics.registerFont(TTFont("CJK", fp, subfontIndex=0))
+                else:
+                    pdfmetrics.registerFont(TTFont("CJK", fp))
                 return "CJK"
             except Exception:
                 continue
@@ -1297,8 +1469,13 @@ async def _get_or_create_preview_pdf_bytes(file: File, cache_dir, file_ts_epoch:
 
 
 async def _generate_preview_pdf_locked(file: File, cache_path, bucket_preview_key: str) -> tuple[bytes, bool]:
-    # 拉取原文件
-    if qiniu_client.is_local:
+    # 拉取原文件（优先检查本地待审目录 pending://）
+    pending_path = _get_pending_file_path(file)
+    if pending_path is not None:
+        if not pending_path.exists():
+            raise HTTPException(status_code=404, detail="本地待审文件不存在")
+        content = await asyncio.to_thread(pending_path.read_bytes)
+    elif qiniu_client.is_local:
         content = await asyncio.to_thread(qiniu_client.read_local_file, file.qiniu_key)
         if content is None:
             raise HTTPException(status_code=404, detail="本地文件不存在")
@@ -1354,6 +1531,7 @@ async def _generate_preview_pdf_locked(file: File, cache_path, bucket_preview_ke
                             """<?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
 <fontconfig>
+  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
   <dir>/usr/share/fonts</dir>
   <cachedir>/var/cache/fontconfig</cachedir>
   <cachedir>~/.cache/fontconfig</cachedir>
@@ -1361,19 +1539,33 @@ async def _generate_preview_pdf_locked(file: File, cache_path, bucket_preview_ke
     <test qual="any" name="family">
       <string>SimSun</string>
       <string>宋体</string>
+      <string>NSimSun</string>
+      <string>新宋体</string>
+      <string>FangSong</string>
+      <string>仿宋</string>
+      <string>KaiTi</string>
+      <string>楷体</string>
+    </test>
+    <edit name="family" mode="prepend" binding="strong">
+      <string>Noto Serif CJK SC</string>
+      <string>Noto Sans CJK SC</string>
+      <string>WenQuanYi Micro Hei</string>
+    </edit>
+  </match>
+  <match target="pattern">
+    <test qual="any" name="family">
       <string>Microsoft YaHei</string>
       <string>微软雅黑</string>
       <string>SimHei</string>
       <string>黑体</string>
-      <string>KaiTi</string>
-      <string>楷体</string>
-      <string>FangSong</string>
-      <string>仿宋</string>
       <string>DengXian</string>
       <string>等线</string>
       <string>Arial Unicode MS</string>
+      <string>sans-serif</string>
     </test>
     <edit name="family" mode="prepend" binding="strong">
+      <string>Noto Sans CJK SC</string>
+      <string>Noto Serif CJK SC</string>
       <string>WenQuanYi Micro Hei</string>
     </edit>
   </match>
@@ -1466,8 +1658,8 @@ async def _generate_preview_pdf_locked(file: File, cache_path, bucket_preview_ke
         raise HTTPException(status_code=500, detail=f"生成预览失败: {e}")
 
 
-async def pregenerate_preview_and_cover(file_id: int) -> None:
-    """后台预生成单页 PDF 预览和 PNG 封面图（仅上传/审核时触发，并写入数据库）。"""
+async def pregenerate_preview_and_cover(file_id: int, force: bool = False) -> Optional[dict]:
+    """后台预生成单页 PDF 预览和 PNG 封面图（仅上传/审核或管理员手动触发时生成，并写入数据库）。"""
     from pathlib import Path
     import pymupdf  # type: ignore
     from app.core.database import async_session_maker
@@ -1476,21 +1668,32 @@ async def pregenerate_preview_and_cover(file_id: int) -> None:
         async with async_session_maker() as db:
             result = await db.execute(select(File).where(File.id == file_id))
             file = result.scalar_one_or_none()
-            if not file or file.status == "rejected":
-                return
+            if not file or (not force and file.status == "rejected"):
+                return None
 
             cache_dir = Path(__file__).resolve().parent.parent.parent / "static" / "previews"
             cache_dir.mkdir(parents=True, exist_ok=True)
             file_ts = file.updated_at or file.created_at
             file_ts_epoch = file_ts.timestamp() if file_ts else 0
 
-            pdf_bytes, _ = await _get_or_create_preview_pdf_bytes(file, cache_dir, file_ts_epoch)
-            bucket_preview_key = f"{CACHE_BUCKET_PREFIX}/preview-{file_id}.pdf"
+            preview_path = cache_dir / f"preview-{file_id}.pdf"
             cover_path = cache_dir / f"cover-{file_id}.png"
+            if force:
+                preview_path.unlink(missing_ok=True)
+                cover_path.unlink(missing_ok=True)
+
+            if force:
+                bucket_preview_key = f"{CACHE_BUCKET_PREFIX}/preview-{file_id}.pdf"
+                async with _get_preview_sem():
+                    pdf_bytes, _ = await _generate_preview_pdf_locked(file, preview_path, bucket_preview_key)
+            else:
+                pdf_bytes, _ = await _get_or_create_preview_pdf_bytes(file, cache_dir, file_ts_epoch)
+
+            bucket_preview_key = f"{CACHE_BUCKET_PREFIX}/preview-{file_id}.pdf"
             bucket_cover_key = f"{CACHE_BUCKET_PREFIX}/cover-{file_id}.png"
 
-            if not cover_path.exists() or cover_path.stat().st_mtime < file_ts_epoch - 1:
-                png_bytes = None if qiniu_client.is_local else await qiniu_client.download_key(bucket_cover_key)
+            if force or not cover_path.exists() or cover_path.stat().st_mtime < file_ts_epoch - 1:
+                png_bytes = None if (force or qiniu_client.is_local) else await qiniu_client.download_key(bucket_cover_key)
                 if not png_bytes:
                     png_bytes = await asyncio.to_thread(_render_pdf_cover_png_sync, pdf_bytes)
                     if png_bytes and not qiniu_client.is_local:
@@ -1503,8 +1706,37 @@ async def pregenerate_preview_and_cover(file_id: int) -> None:
                 file.cover_key = bucket_cover_key
             await db.commit()
             print(f"✓ 已自动生成预览与封面并写入数据库: file_id={file_id}")
+            return {
+                "cover_key": file.cover_key,
+                "preview_key": file.preview_key,
+            }
     except Exception as e:
         print(f"[preview] 自动预生成失败 file_id={file_id}: {e}")
+        return None
+
+
+@router.post("/{file_id}/generate-preview")
+async def admin_generate_preview(
+    file_id: int,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(get_admin_user),
+):
+    """管理员手动触发（或重新生成）文件首页预览与封面图。"""
+    result = await db.execute(select(File).where(File.id == file_id))
+    file = result.scalar_one_or_none()
+    if not file:
+        raise HTTPException(status_code=404, detail="文件不存在")
+
+    gen = await pregenerate_preview_and_cover(file_id, force=True)
+    if not gen or not gen.get("cover_key"):
+        raise HTTPException(status_code=500, detail="预览图生成失败，请检查文件格式或服务端转换日志")
+
+    return {
+        "success": True,
+        "file_id": file.id,
+        "cover_key": gen.get("cover_key"),
+        "preview_key": gen.get("preview_key"),
+    }
 
 
 @router.get("/{file_id}/preview")
@@ -1562,6 +1794,7 @@ async def preview_file_first_page(
 @router.get("/{file_id}/cover")
 async def preview_file_cover_image(
     file_id: int,
+    token: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
 ):
     """仅从本地缓存或数据库记录读取首页 PNG 封面图，不再实时转换阻塞服务。"""
@@ -1575,7 +1808,19 @@ async def preview_file_cover_image(
     if not file:
         raise HTTPException(status_code=404, detail="文件不存在")
     if file.status != "approved":
-        raise HTTPException(status_code=403, detail="文件未通过审核")
+        is_admin_viewer = False
+        if token:
+            from app.core.security import decode_token
+
+            payload = decode_token(token)
+            if payload and payload.get("sub"):
+                try:
+                    viewer = await db.scalar(select(User).where(User.id == int(payload["sub"])))
+                    is_admin_viewer = bool(viewer and viewer.is_admin)
+                except Exception:
+                    is_admin_viewer = False
+        if not is_admin_viewer:
+            raise HTTPException(status_code=403, detail="文件未通过审核")
 
     cache_dir = Path(__file__).resolve().parent.parent.parent / "static" / "previews"
     cover_path = cache_dir / f"cover-{file_id}.png"

@@ -53,6 +53,7 @@ export const adminApi = {
   deleteFile: id => api.delete(`/admin/files/${id}`),
   getPendingFiles: params => api.get('/files/pending', { params }),
   reviewFile: (id, data) => api.post(`/files/${id}/review`, data),
+  generateFilePreview: id => api.post(`/files/${id}/generate-preview`, null, { timeout: 120000 }),
   aiReviewFile: id => api.post(`/files/${id}/ai-review`, null, { timeout: 120000 }),
   testAIReview: data => api.post('/admin/ai-review/test', data),
   getRanking: (limit = 50) => api.get('/users/ranking', { params: { limit } }),

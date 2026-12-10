@@ -5,9 +5,80 @@ from typing import Optional
 from app.core import get_db, qiniu_client
 from app.models import User, AppDownload
 from app.api.deps import get_admin_user
+import time
 import uuid
 
 router = APIRouter()
+
+RELEASES_PAGE_URL = "https://github.com/YYY887/PaperShare/releases"
+_GITHUB_APP_CACHE: dict = {"ts": 0.0, "data": None}
+
+
+@router.get("/github-releases")
+async def get_github_app_releases():
+    """获取 GitHub Releases 中最新的 Android APK 与 iOS IPA 下载信息（10分钟内存缓存）。"""
+    now = time.time()
+    if _GITHUB_APP_CACHE["data"] and now - _GITHUB_APP_CACHE["ts"] < 600:
+        return _GITHUB_APP_CACHE["data"]
+
+    android_info = {
+        "version": None,
+        "download_url": RELEASES_PAGE_URL,
+        "release_url": RELEASES_PAGE_URL,
+        "file_name": None,
+        "has_direct_asset": False,
+    }
+    ios_info = {
+        "version": None,
+        "download_url": RELEASES_PAGE_URL,
+        "release_url": RELEASES_PAGE_URL,
+        "file_name": None,
+        "has_direct_asset": False,
+    }
+
+    try:
+        import httpx
+
+        async with httpx.AsyncClient(timeout=8, follow_redirects=True) as client:
+            resp = await client.get(
+                "https://api.github.com/repos/YYY887/PaperShare/releases?per_page=20",
+                headers={"Accept": "application/vnd.github+json"},
+            )
+            if resp.status_code == 200:
+                for rel in resp.json():
+                    assets = rel.get("assets") or []
+                    for asset in assets:
+                        name = str(asset.get("name") or "")
+                        lower = name.lower()
+                        if lower.endswith(".apk") and not android_info["has_direct_asset"]:
+                            android_info = {
+                                "version": rel.get("tag_name") or rel.get("name"),
+                                "download_url": asset.get("browser_download_url") or RELEASES_PAGE_URL,
+                                "release_url": rel.get("html_url") or RELEASES_PAGE_URL,
+                                "file_name": name,
+                                "has_direct_asset": True,
+                            }
+                        elif lower.endswith(".ipa") and not ios_info["has_direct_asset"]:
+                            ios_info = {
+                                "version": rel.get("tag_name") or rel.get("name"),
+                                "download_url": asset.get("browser_download_url") or RELEASES_PAGE_URL,
+                                "release_url": rel.get("html_url") or RELEASES_PAGE_URL,
+                                "file_name": name,
+                                "has_direct_asset": True,
+                            }
+                    if android_info["has_direct_asset"] and ios_info["has_direct_asset"]:
+                        break
+    except Exception:
+        pass
+
+    data = {
+        "releases_url": RELEASES_PAGE_URL,
+        "android": android_info,
+        "ios": ios_info,
+    }
+    _GITHUB_APP_CACHE["ts"] = now
+    _GITHUB_APP_CACHE["data"] = data
+    return data
 
 
 @router.get("/")

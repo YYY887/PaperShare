@@ -108,9 +108,20 @@ export default function FileDetailPage() {
     }
     try {
       const { data } = await api.get(`/files/${id}/download`);
+      const apiBase = (api.defaults.baseURL || "/api").replace(/\/$/, "");
+      const streamDownloadUrl = data.stream_url
+        ? `${apiBase}${data.stream_url}`
+        : data.download_url;
 
-      // 直接跳转到下载链接（手机兼容性最好）
-      window.location.href = data.download_url;
+      // 优先走同源强制下载流接口（application/octet-stream + attachment），避免 iOS Safari 直接预览 PDF
+      const link = document.createElement("a");
+      link.href = streamDownloadUrl;
+      if (data.download_name) {
+        link.download = data.download_name;
+      }
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
 
       // 同时复制链接到剪贴板作为备用
       try {
