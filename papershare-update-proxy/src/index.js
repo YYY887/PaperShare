@@ -1,6 +1,6 @@
 const GITHUB_OWNER = 'YYY887';
 const GITHUB_REPO = 'PaperShare';
-const RELEASES_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=5`;
+const RELEASES_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=15`;
 const RELEASE_DL_PREFIX = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/`;
 
 export default {
@@ -65,21 +65,46 @@ async function handleReleases(origin) {
   }
 
   const releases = await resp.json();
+  const slim = [];
   if (Array.isArray(releases)) {
     for (const rel of releases) {
-      if (rel && Array.isArray(rel.assets)) {
-        for (const asset of rel.assets) {
-          const dl = asset?.browser_download_url;
-          if (typeof dl === 'string' && dl.startsWith(RELEASE_DL_PREFIX)) {
-            const rest = dl.slice(RELEASE_DL_PREFIX.length);
-            asset.browser_download_url = `${origin}/download/${rest}`;
+      if (!rel || rel.draft || rel.prerelease) continue;
+      const tag = rel.tag_name || '';
+      const rawAssets = Array.isArray(rel.assets) ? rel.assets : [];
+      const assets = rawAssets
+        .filter((a) => {
+          const name = (a?.name || '').toLowerCase();
+          return name.endsWith('.apk') || name.endsWith('.ipa') || name.endsWith('.sha256');
+        })
+        .map((a) => {
+          let dl = a.browser_download_url || '';
+          if (dl.startsWith(RELEASE_DL_PREFIX)) {
+            dl = `${origin}/download/${dl.slice(RELEASE_DL_PREFIX.length)}`;
           }
-        }
+          return {
+            name: a.name,
+            size: a.size,
+            browser_download_url: dl,
+          };
+        });
+
+      if (!tag.startsWith('app-v') && !assets.some((a) => a.name.endsWith('.apk'))) {
+        continue;
       }
+
+      slim.push({
+        tag_name: tag,
+        name: rel.name || tag,
+        published_at: rel.published_at || rel.created_at || '',
+        body: rel.body || '',
+        assets,
+      });
+
+      if (slim.length >= 5) break;
     }
   }
 
-  return new Response(JSON.stringify(releases), {
+  return new Response(JSON.stringify(slim), {
     status: 200,
     headers: {
       ...corsHeaders(),
