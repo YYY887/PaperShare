@@ -71,7 +71,9 @@ jobs:
             TAG_NAME="${GITHUB_REF#refs/tags/}"
             VERSION="${TAG_NAME#app-}"
           else
-            VERSION="v1.0.${GITHUB_RUN_NUMBER}-${SHORT_SHA}"
+            PUB_VER=$(grep '^version:' pubspec.yaml | head -n1 | awk '{print $2}' | cut -d+ -f1)
+            PUB_VER="${PUB_VER:-1.1.1}"
+            VERSION="v${PUB_VER}-${SHORT_SHA}"
             TAG_NAME="app-${VERSION}"
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
