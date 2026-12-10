@@ -61,8 +61,9 @@ jobs:
 
       - name: 生成版本号
         id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          SHORT_SHA="${GITHUB_SHA::7}"
           if [ -n "${{ github.event.inputs.version }}" ]; then
             RAW_VER="${{ github.event.inputs.version }}"
             VERSION="${RAW_VER#app-}"
@@ -72,8 +73,20 @@ jobs:
             VERSION="${TAG_NAME#app-}"
           else
             PUB_VER=$(grep '^version:' pubspec.yaml | head -n1 | awk '{print $2}' | cut -d+ -f1)
-            PUB_VER="${PUB_VER:-1.1.1}"
-            VERSION="v${PUB_VER}-${SHORT_SHA}"
+            PUB_VER="${PUB_VER:-1.1.2}"
+            LATEST_REL=$(gh release list --limit 20 --json tagName -q '.[] | .tagName | select(startswith("app-v"))' 2>/dev/null | head -n1 || true)
+            LATEST_VER="${LATEST_REL#app-v}"
+            LATEST_VER="${LATEST_VER%%-*}"
+            NEXT_VER=""
+            if [[ "$LATEST_VER" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+              NEXT_VER="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
+            fi
+            if [ -n "$NEXT_VER" ]; then
+              CHOSEN=$(printf '%s\n%s\n' "$PUB_VER" "$NEXT_VER" | sort -V | tail -n1)
+            else
+              CHOSEN="$PUB_VER"
+            fi
+            VERSION="v${CHOSEN}"
             TAG_NAME="app-${VERSION}"
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
