@@ -118,9 +118,9 @@ export const Navbar = () => {
           <button
             type="button"
             onClick={() => setAppModalOpen(true)}
-            className="hidden items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-[12px] font-medium text-default-600 transition-colors hover:border-sky-500/40 hover:text-foreground md:inline-flex"
+            className="hidden items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-default-500 transition-colors hover:bg-default-100 hover:text-foreground md:inline-flex"
           >
-            <Smartphone className="h-3.5 w-3.5 text-sky-500" strokeWidth={2} />
+            <Smartphone className="h-3.5 w-3.5" strokeWidth={2} />
             <span>客户端</span>
           </button>
           <WeatherWidget />
