@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
 import '../core/formatters.dart';
@@ -279,9 +278,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final assetName = targetAsset?['name']?.toString() ??
           (isIos ? 'papershare-$tagName.ipa' : 'papershare-$tagName.apk');
       final expectedSize = (targetAsset?['size'] as num?)?.toInt() ?? 0;
-      final cachedPath = isIos
-          ? null
-          : await _findCachedApk(tagName, assetName, expectedSize);
+      final cachedPath =
+          await _findCachedPackage(tagName, assetName, expectedSize, isIos: isIos);
       if (!mounted) return;
 
       final confirm = await showCupertinoDialog<bool>(
@@ -291,11 +289,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           content: Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              isIos
-                  ? 'iOS 端将跳转浏览器下载最新 IPA 安装包。\n\n$notes'
-                  : (cachedPath != null
-                      ? '该版本安装包已下载到本地，点击即可直接安装。\n\n$notes'
-                      : notes),
+              cachedPath != null
+                  ? '该版本安装包已下载到本地，点击即可${isIos ? '打开/发送安装' : '直接安装'}。\n\n$notes'
+                  : notes,
               maxLines: 6,
               overflow: TextOverflow.ellipsis,
             ),
@@ -305,14 +301,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('暂不更新'),
             ),
-            if (isIos || cachedPath != null || downloadUrl.isNotEmpty)
+            if (cachedPath != null || downloadUrl.isNotEmpty)
               CupertinoDialogAction(
                 isDefaultAction: true,
                 onPressed: () => Navigator.pop(ctx, true),
                 child: Text(
-                  isIos
-                      ? '前往下载 IPA'
-                      : (cachedPath != null ? '立即安装' : '立即下载更新'),
+                  cachedPath != null
+                      ? (isIos ? '打开安装包' : '立即安装')
+                      : '立即下载更新',
                 ),
               ),
           ],
@@ -320,25 +316,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
 
       if (confirm == true && mounted) {
-        if (isIos) {
-          final target = downloadUrl.isNotEmpty
-              ? downloadUrl
-              : 'https://github.com/YYY887/PaperShare/releases/tag/$tagName';
-          final ok = await launchUrl(
-            Uri.parse(target),
-            mode: LaunchMode.externalApplication,
-          );
-          if (!ok && mounted) {
-            showAppToast(context, '无法打开下载链接', isError: true);
-          }
-        } else if (cachedPath != null) {
-          await _launchApkInstaller(cachedPath);
+        if (cachedPath != null) {
+          await _openPackage(cachedPath, isIos: isIos);
         } else if (downloadUrl.isNotEmpty) {
-          await _downloadAndInstallApk(
+          await _downloadAndInstallPackage(
             tagName: tagName,
             url: downloadUrl,
             fileName: assetName,
             expectedSize: expectedSize,
+            isIos: isIos,
           );
         }
       }
@@ -360,14 +346,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return dir;
   }
 
-  Future<String?> _findCachedApk(
+  Future<String?> _findCachedPackage(
     String tagName,
     String fileName,
-    int expectedSize,
-  ) async {
+    int expectedSize, {
+    required bool isIos,
+  }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final savedPath = prefs.getString('update_apk_path_$tagName');
+      final key = 'update_pkg_path_${isIos ? 'ios' : 'android'}_$tagName';
+      final savedPath = prefs.getString(key) ??
+          (!isIos ? prefs.getString('update_apk_path_$tagName') : null);
       final dir = await _updatesDir();
       final fallbackPath = '${dir.path}${Platform.pathSeparator}$fileName';
 
@@ -384,22 +373,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return null;
   }
 
-  Future<void> _launchApkInstaller(String apkPath) async {
-    final res = await OpenFilex.open(apkPath);
+  Future<void> _openPackage(String pkgPath, {required bool isIos}) async {
+    final res = await OpenFilex.open(pkgPath);
     if (res.type != ResultType.done && mounted) {
       showAppToast(
         context,
-        '无法自动拉起安装器，请检查系统“安装未知应用”权限',
-        isError: true,
+        isIos
+            ? '安装包已保存，请在“文件”或分享菜单中打开'
+            : '无法自动拉起安装器，请检查系统“安装未知应用”权限',
+        isError: !isIos,
       );
     }
   }
 
-  Future<void> _downloadAndInstallApk({
+  Future<void> _downloadAndInstallPackage({
     required String tagName,
     required String url,
     required String fileName,
     required int expectedSize,
+    required bool isIos,
   }) async {
     double progress = 0;
     StateSetter? dialogSetState;
@@ -475,14 +467,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
       await File(partPath).rename(savePath);
 
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('update_apk_path_$tagName', savePath);
+      await prefs.setString(
+        'update_pkg_path_${isIos ? 'ios' : 'android'}_$tagName',
+        savePath,
+      );
 
       if (!closed && mounted) {
         Navigator.of(context, rootNavigator: true).pop();
       }
       if (mounted) {
-        showAppToast(context, '安装包下载完成，正在启动安装...');
-        await _launchApkInstaller(savePath);
+        showAppToast(
+          context,
+          isIos ? 'IPA 下载完成，正在打开...' : '安装包下载完成，正在启动安装...',
+        );
+        await _openPackage(savePath, isIos: isIos);
       }
     } catch (_) {
       if (partPath != null) {
