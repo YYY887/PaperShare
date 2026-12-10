@@ -430,6 +430,7 @@ async def list_my_files(
             'like_count': f.like_count or 0,
             'comment_count': f.comment_count or 0,
             'created_at': f.created_at if f.created_at and str(f.created_at) != '0000-00-00 00:00:00' else datetime.utcnow(),
+            'updated_at': f.updated_at if f.updated_at and str(f.updated_at) != '0000-00-00 00:00:00' else None,
             'reviewed_by_ai': f.reviewed_by_ai or False,
             'ai_reason': f.ai_reason
         }
@@ -551,6 +552,7 @@ async def list_files(
             'like_count': f.like_count or 0,
             'comment_count': f.comment_count or 0,
             'created_at': f.created_at if f.created_at and str(f.created_at) != '0000-00-00 00:00:00' else datetime.utcnow(),
+            'updated_at': f.updated_at if f.updated_at and str(f.updated_at) != '0000-00-00 00:00:00' else None,
             'reviewed_by_ai': f.reviewed_by_ai or False,
             'ai_reason': f.ai_reason,
             'cover_url': _get_direct_cover_url(f.id) if f.status == 'approved' else None,
@@ -599,6 +601,7 @@ async def list_pending_files(
             'like_count': f.like_count or 0,
             'comment_count': f.comment_count or 0,
             'created_at': f.created_at if f.created_at and str(f.created_at) != '0000-00-00 00:00:00' else datetime.utcnow(),
+            'updated_at': f.updated_at if f.updated_at and str(f.updated_at) != '0000-00-00 00:00:00' else None,
             'reviewed_by_ai': f.reviewed_by_ai or False,
             'ai_reason': f.ai_reason
         }
@@ -820,6 +823,7 @@ async def get_file_detail(
         'like_count': file.like_count or 0,
         'comment_count': file.comment_count or 0,
         'created_at': file.created_at if file.created_at and str(file.created_at) != '0000-00-00 00:00:00' else datetime.utcnow(),
+        'updated_at': file.updated_at if file.updated_at and str(file.updated_at) != '0000-00-00 00:00:00' else None,
         'reviewed_by_ai': file.reviewed_by_ai or False,
         'cover_url': _get_direct_cover_url(file.id) if file.status == 'approved' else None,
     }

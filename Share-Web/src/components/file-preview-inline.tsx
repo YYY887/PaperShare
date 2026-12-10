@@ -10,6 +10,7 @@ interface FilePreviewInlineProps {
   fileType: string;
   fileUrl?: string;
   coverUrl?: string;
+  coverVersion?: string;
   className?: string;
 }
 
@@ -18,6 +19,7 @@ export function FilePreviewInline({
   fileName,
   fileType,
   fileUrl,
+  coverVersion,
   className,
 }: FilePreviewInlineProps) {
   const ext = getFileExt(fileType, fileName);
@@ -31,9 +33,13 @@ export function FilePreviewInline({
   const [reloadKey, setReloadKey] = useState(0);
 
   const apiBase = (api.defaults.baseURL || "/api").replace(/\/$/, "");
+  const coverParams = new URLSearchParams();
+  if (coverVersion) coverParams.set("v", coverVersion);
+  if (reloadKey > 0) coverParams.set("t", String(reloadKey));
+  const coverQuery = coverParams.toString();
   const coverUrl =
     supportsServerPreview && fileId
-      ? `${apiBase}/files/${fileId}/cover${reloadKey > 0 ? `?t=${reloadKey}` : ""}`
+      ? `${apiBase}/files/${fileId}/cover${coverQuery ? `?${coverQuery}` : ""}`
       : "";
 
   useEffect(() => {

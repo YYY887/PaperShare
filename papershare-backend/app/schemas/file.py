@@ -26,6 +26,7 @@ class FileResponse(BaseModel):
     like_count: Optional[int] = 0
     comment_count: Optional[int] = 0
     created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
     reviewed_by_ai: Optional[bool] = False
     ai_reason: Optional[str] = None
     cover_url: Optional[str] = None

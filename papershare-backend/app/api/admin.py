@@ -571,6 +571,7 @@ async def list_files(
             "uploader_id": f.uploader_id,
             "uploader_name": uploader.username if uploader else "未知",
             "created_at": f.created_at,
+            "updated_at": f.updated_at,
             "reject_reason": f.reject_reason,
             "reviewed_by_ai": f.reviewed_by_ai,
             "ai_reason": f.ai_reason

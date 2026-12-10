@@ -35,8 +35,8 @@
       <el-table-column label="预览图" width="84">
         <template #default="{ row }">
           <el-image
-            :src="getCoverUrl(row.id)"
-            :preview-src-list="[getCoverUrl(row.id)]"
+            :src="getCoverUrl(row.id, row.updated_at || row.created_at)"
+            :preview-src-list="[getCoverUrl(row.id, row.updated_at || row.created_at)]"
             preview-teleported
             fit="cover"
             style="width: 48px; height: 64px; border-radius: 6px; border: 1px solid var(--el-border-color-lighter); background: #fff;"
@@ -102,8 +102,8 @@
         <div class="card-header">
           <div class="file-icon">
             <el-image
-              :src="getCoverUrl(item.id)"
-              :preview-src-list="[getCoverUrl(item.id)]"
+              :src="getCoverUrl(item.id, item.updated_at || item.created_at)"
+              :preview-src-list="[getCoverUrl(item.id, item.updated_at || item.created_at)]"
               preview-teleported
               fit="cover"
               style="width: 44px; height: 58px; border-radius: 6px;"
@@ -364,10 +364,10 @@ const handleAIReview = async (item) => {
 
 const previewGenLoadingId = ref(null)
 const coverVersions = ref({})
-const getCoverUrl = (id) => {
+const getCoverUrl = (id, fallbackVersion = 0) => {
   const token = localStorage.getItem('admin_token') || ''
-  const v = coverVersions.value[id] || 0
-  return `/api/files/${id}/cover?token=${encodeURIComponent(token)}&v=${v}`
+  const v = coverVersions.value[id] || fallbackVersion || 0
+  return `/api/files/${id}/cover?token=${encodeURIComponent(token)}&v=${encodeURIComponent(v)}`
 }
 
 const handleGeneratePreview = async (item) => {

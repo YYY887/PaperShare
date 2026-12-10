@@ -59,6 +59,7 @@ interface FileItem {
   like_count: number;
   comment_count: number;
   created_at: string;
+  updated_at?: string;
   cover_url?: string;
 }
 
@@ -73,9 +74,12 @@ interface Announcement {
 
 const RECOMMENDATION_CATEGORY_ID = -1;
 
-function getFileCoverUrl(fileId: number) {
+function getFileCoverUrl(file: Pick<FileItem, "id" | "updated_at" | "created_at">) {
   const base = (api.defaults.baseURL || "/api").replace(/\/$/, "");
-  return `${base}/files/${fileId}/cover`;
+  const version = file.updated_at || file.created_at;
+  return version
+    ? `${base}/files/${file.id}/cover?v=${encodeURIComponent(version)}`
+    : `${base}/files/${file.id}/cover`;
 }
 
 function FileCoverThumb({
@@ -91,7 +95,7 @@ function FileCoverThumb({
 
   useEffect(() => {
     setFailed(false);
-  }, [file.id]);
+  }, [file.id, file.updated_at]);
 
   if (failed) {
     return (
@@ -111,7 +115,7 @@ function FileCoverThumb({
       alt={getDisplayFileName(file.name, file.file_type)}
       className={`bg-white object-cover object-top dark:brightness-[0.94] ${className || ""}`}
       loading="lazy"
-      src={getFileCoverUrl(file.id)}
+      src={getFileCoverUrl(file)}
       onError={() => setFailed(true)}
     />
   );

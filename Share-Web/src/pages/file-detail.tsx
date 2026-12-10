@@ -29,6 +29,7 @@ interface FileDetail {
   like_count: number;
   ai_summary?: string;
   created_at: string;
+  updated_at?: string;
   cover_url?: string;
 }
 
@@ -295,6 +296,7 @@ export default function FileDetailPage() {
               首页预览
             </h3>
             <FilePreviewInline
+              coverVersion={file.updated_at || file.created_at}
               fileId={file.id}
               fileName={file.name}
               fileType={file.file_type}
