@@ -1,6 +1,6 @@
 const GITHUB_OWNER = 'YYY887';
 const GITHUB_REPO = 'PaperShare';
-const RELEASES_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=15`;
+const RELEASES_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=5`;
 const RELEASE_DL_PREFIX = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/`;
 
 export default {
