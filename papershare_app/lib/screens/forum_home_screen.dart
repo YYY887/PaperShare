@@ -616,8 +616,10 @@ class _ForumHomeScreenState extends State<ForumHomeScreen> {
               sliver: SliverLayoutBuilder(
                 builder: (context, constraints) {
                   final w = constraints.crossAxisExtent;
-                  final cols = w >= 860 ? 3 : (w >= 460 ? 2 : 1);
-                  final extent = cols == 1 ? 260.0 : (cols == 2 ? 276.0 : 286.0);
+                  final cols = w >= 860 ? 3 : (w >= 340 ? 2 : 1);
+                  final extent = cols == 1
+                      ? 250.0
+                      : (w < 460 ? 236.0 : (cols == 2 ? 276.0 : 286.0));
                   return SliverGrid(
                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: cols,

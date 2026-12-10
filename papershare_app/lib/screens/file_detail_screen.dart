@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/cupertino.dart';
@@ -363,114 +364,21 @@ class _FileDetailScreenState extends State<FileDetailScreen> {
                   ),
                   const SizedBox(width: 10),
 
-                  // 2. 下载按钮（含实时进度条）
+                  // 2. 下载按钮（液态波浪光效进度动画）
                   Expanded(
-                    child: GlassButton.custom(
+                    child: _AnimatedDownloadButton(
+                      downloading: _downloading,
+                      isDownloaded: _localEntry != null,
+                      progress: _downloadProgress,
+                      receivedBytes: _receivedBytes,
+                      stageText: _downloadStage,
+                      idleLabel: appState.isLoggedIn
+                          ? (appState.publicConfig.freeDownload
+                              ? '免费下载'
+                              : '下载 (${appState.publicConfig.downloadCost}积分)')
+                          : '登录后下载',
+                      isDark: isDark,
                       onTap: _handleDownload,
-                      useOwnLayer: true,
-                      settings: AppColors.glassSettings(isDark),
-                      height: 48,
-                      shape: const LiquidRoundedSuperellipse(borderRadius: 24),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          if (_downloading)
-                            Positioned.fill(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(24),
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: FractionallySizedBox(
-                                    widthFactor: _downloadProgress > 0
-                                        ? _downloadProgress.clamp(0.06, 1.0)
-                                        : (_receivedBytes > 0 ? 0.35 : 0.14),
-                                    child: Container(
-                                      decoration: const BoxDecoration(
-                                        gradient: LinearGradient(
-                                          colors: [
-                                            Color(0xFF10B981),
-                                            Color(0xFF34D399),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                if (_downloading) ...[
-                                  const CupertinoActivityIndicator(radius: 8),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(
-                                      _downloadStage.isNotEmpty
-                                          ? _downloadStage
-                                          : '下载中...',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: AppColors.textPrimary(isDark),
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 13,
-                                        decoration: TextDecoration.none,
-                                      ),
-                                    ),
-                                  ),
-                                ] else if (_localEntry != null) ...[
-                                  const Icon(
-                                    CupertinoIcons.checkmark_circle_fill,
-                                    color: AppColors.emerald,
-                                    size: 18,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(
-                                      '已下载 · 点击打开',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: AppColors.textPrimary(isDark),
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 13,
-                                        decoration: TextDecoration.none,
-                                      ),
-                                    ),
-                                  ),
-                                ] else ...[
-                                  const Icon(
-                                    CupertinoIcons.arrow_down_circle_fill,
-                                    color: AppColors.accent,
-                                    size: 18,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(
-                                      appState.isLoggedIn
-                                          ? (appState.publicConfig.freeDownload
-                                              ? '免费下载'
-                                              : '下载 (${appState.publicConfig.downloadCost}积分)')
-                                          : '登录后下载',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: AppColors.textPrimary(isDark),
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 13,
-                                        decoration: TextDecoration.none,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -713,6 +621,257 @@ class _FileDetailScreenState extends State<FileDetailScreen> {
         ],
       ),
     );
+  }
+}
+
+class _AnimatedDownloadButton extends StatefulWidget {
+  final bool downloading;
+  final bool isDownloaded;
+  final double progress;
+  final int receivedBytes;
+  final String stageText;
+  final String idleLabel;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  const _AnimatedDownloadButton({
+    required this.downloading,
+    required this.isDownloaded,
+    required this.progress,
+    required this.receivedBytes,
+    required this.stageText,
+    required this.idleLabel,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  @override
+  State<_AnimatedDownloadButton> createState() =>
+      _AnimatedDownloadButtonState();
+}
+
+class _AnimatedDownloadButtonState extends State<_AnimatedDownloadButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _waveCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _waveCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    );
+    if (widget.downloading) {
+      _waveCtrl.repeat();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnimatedDownloadButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.downloading && !_waveCtrl.isAnimating) {
+      _waveCtrl.repeat();
+    } else if (!widget.downloading && _waveCtrl.isAnimating) {
+      _waveCtrl.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _waveCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final targetFraction = widget.progress > 0
+        ? widget.progress.clamp(0.08, 1.0)
+        : (widget.receivedBytes > 0 ? 0.35 : 0.16);
+
+    return GlassButton.custom(
+      onTap: widget.onTap,
+      useOwnLayer: true,
+      settings: AppColors.glassSettings(widget.isDark),
+      height: 48,
+      shape: const LiquidRoundedSuperellipse(borderRadius: 24),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          if (widget.downloading)
+            Positioned.fill(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(24),
+                child: AnimatedBuilder(
+                  animation: _waveCtrl,
+                  builder: (context, _) {
+                    return CustomPaint(
+                      painter: _LiquidProgressPainter(
+                        progress: targetFraction,
+                        phase: _waveCtrl.value * 2 * math.pi,
+                        shimmerPos: _waveCtrl.value,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (widget.downloading) ...[
+                  SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        CircularProgressIndicator(
+                          value: widget.progress > 0 ? widget.progress : null,
+                          strokeWidth: 2.2,
+                          color: Colors.white,
+                          backgroundColor: Colors.white.withValues(alpha: 0.3),
+                        ),
+                        const Icon(
+                          CupertinoIcons.arrow_down,
+                          size: 10,
+                          color: Colors.white,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      widget.stageText.isNotEmpty
+                          ? widget.stageText
+                          : '下载中...',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: targetFraction > 0.45
+                            ? Colors.white
+                            : AppColors.textPrimary(widget.isDark),
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        decoration: TextDecoration.none,
+                      ),
+                    ),
+                  ),
+                ] else if (widget.isDownloaded) ...[
+                  const Icon(
+                    CupertinoIcons.checkmark_circle_fill,
+                    color: AppColors.emerald,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      '已下载 · 点击打开',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppColors.textPrimary(widget.isDark),
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        decoration: TextDecoration.none,
+                      ),
+                    ),
+                  ),
+                ] else ...[
+                  const Icon(
+                    CupertinoIcons.arrow_down_circle_fill,
+                    color: AppColors.accent,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      widget.idleLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppColors.textPrimary(widget.isDark),
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        decoration: TextDecoration.none,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LiquidProgressPainter extends CustomPainter {
+  final double progress;
+  final double phase;
+  final double shimmerPos;
+
+  const _LiquidProgressPainter({
+    required this.progress,
+    required this.phase,
+    required this.shimmerPos,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final fillX = size.width * progress;
+    final path = Path()..moveTo(0, 0);
+
+    // Draw organic liquid wave edge at the right boundary of the progress fill
+    const waveAmp = 4.0;
+    for (double y = 0; y <= size.height; y += 2) {
+      final waveOffset =
+          math.sin((y / size.height) * 2.5 * math.pi + phase) * waveAmp;
+      final x = (fillX + waveOffset).clamp(0.0, size.width);
+      path.lineTo(x, y);
+    }
+    path.lineTo(0, size.height);
+    path.close();
+
+    final gradientPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [
+          Color(0xFF059669),
+          Color(0xFF10B981),
+          Color(0xFF34D399),
+        ],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+
+    canvas.drawPath(path, gradientPaint);
+
+    // Glossy shimmer sweep across the liquid fill
+    canvas.save();
+    canvas.clipPath(path);
+    final sweepCenter = -0.3 + shimmerPos * 1.6;
+    final shimmerPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment(sweepCenter - 0.25, -0.5),
+        end: Alignment(sweepCenter + 0.25, 0.5),
+        colors: [
+          Colors.white.withValues(alpha: 0.0),
+          Colors.white.withValues(alpha: 0.28),
+          Colors.white.withValues(alpha: 0.0),
+        ],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), shimmerPaint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiquidProgressPainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.phase != phase ||
+        oldDelegate.shimmerPos != shimmerPos;
   }
 }
 
