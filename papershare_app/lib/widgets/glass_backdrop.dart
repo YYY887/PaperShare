@@ -25,16 +25,32 @@ class GlassBackdrop extends StatelessWidget {
             top: 0,
             left: 0,
             right: 0,
-            height: 200,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    const Color(0xFFF3F4F6),
-                    Colors.white.withValues(alpha: 0.0),
-                  ],
+            height: 220,
+            child: ShaderMask(
+              shaderCallback: (rect) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.white,
+                  Color(0x99FFFFFF),
+                  Colors.transparent,
+                ],
+                stops: [0.0, 0.55, 1.0],
+              ).createShader(rect),
+              blendMode: BlendMode.dstIn,
+              child: Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(0xFFC7EBFF), // iridescent sky cyan
+                      Color(0xFFE0D7FF), // soft prism lavender
+                      Color(0xFFCFF7E8), // fresh mint glow
+                      Color(0xFFFDE4EC), // subtle warm rose highlight
+                    ],
+                    stops: [0.0, 0.36, 0.72, 1.0],
+                  ),
                 ),
               ),
             ),

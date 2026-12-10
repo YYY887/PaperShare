@@ -294,6 +294,11 @@ jobs:
           tag_name: ${{ needs.verify.outputs.tag_name }}
           name: PaperShare App ${{ needs.verify.outputs.version }}
           generate_release_notes: true
+          body: |
+            ### 🚀 国内加速下载（Cloudflare 代理）
+            - Android (arm64-v8a)：https://dowload.qianqiu.dev/download/${{ needs.verify.outputs.tag_name }}/papershare-${{ needs.verify.outputs.version }}-arm64-v8a.apk
+            - Android (通用版)：https://dowload.qianqiu.dev/download/${{ needs.verify.outputs.tag_name }}/papershare-${{ needs.verify.outputs.version }}-universal.apk
+            - iOS (未签名 IPA)：https://dowload.qianqiu.dev/download/${{ needs.verify.outputs.tag_name }}/papershare-${{ needs.verify.outputs.version }}-unsigned.ipa
           files: release-all/*
 
       - name: 输出构建摘要

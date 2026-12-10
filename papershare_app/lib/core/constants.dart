@@ -7,7 +7,9 @@ class AppConstants {
     'APP_BUILD_NUMBER',
     defaultValue: '1',
   );
-  static const String githubReleasesApi =
+  static const String updateProxyBaseUrl = 'https://dowload.qianqiu.dev';
+  static const String githubReleasesApi = '$updateProxyBaseUrl/releases';
+  static const String githubReleasesFallbackApi =
       'https://api.github.com/repos/YYY887/PaperShare/releases';
   static const String baseUrl = 'https://share.qianqiu.dev/api';
   static const String webBaseUrl = 'https://share.qianqiu.dev';

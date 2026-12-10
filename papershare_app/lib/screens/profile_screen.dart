@@ -187,13 +187,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (_checkingUpdate) return;
     setState(() => _checkingUpdate = true);
     try {
-      final resp = await Dio(
+      final dio = Dio(
         BaseOptions(
           connectTimeout: const Duration(seconds: 12),
           receiveTimeout: const Duration(seconds: 15),
           headers: {'Accept': 'application/vnd.github+json'},
         ),
-      ).get(AppConstants.githubReleasesApi);
+      );
+      Response<dynamic> resp;
+      try {
+        resp = await dio.get(AppConstants.githubReleasesApi);
+      } catch (_) {
+        resp = await dio.get(AppConstants.githubReleasesFallbackApi);
+      }
 
       if (resp.data is! List) {
         throw Exception('无法解析版本信息');
@@ -253,7 +259,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
       if (!mounted) return;
       setState(() => _hasUpdate = true);
-      final downloadUrl = apkAsset?['browser_download_url']?.toString() ?? '';
+      var downloadUrl = apkAsset?['browser_download_url']?.toString() ?? '';
+      const ghPrefix =
+          'https://github.com/YYY887/PaperShare/releases/download/';
+      if (downloadUrl.startsWith(ghPrefix)) {
+        downloadUrl =
+            '${AppConstants.updateProxyBaseUrl}/download/${downloadUrl.substring(ghPrefix.length)}';
+      }
       final assetName =
           apkAsset?['name']?.toString() ?? 'papershare-$tagName.apk';
       final expectedSize = (apkAsset?['size'] as num?)?.toInt() ?? 0;
