@@ -1,28 +1,11 @@
 import { Inbox } from "lucide-react";
 import { motion } from "motion/react";
+import { MorphingSquare } from "@/components/ui/morphing-square";
 
 export function PageLoader({ label = "加载中..." }: { label?: string }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 py-16">
-      <div className="wheel-and-hamster" aria-label="加载中" role="img">
-        <div className="wheel" />
-        <div className="hamster">
-          <div className="hamster__body">
-            <div className="hamster__head">
-              <div className="hamster__ear" />
-              <div className="hamster__eye" />
-              <div className="hamster__nose" />
-            </div>
-            <div className="hamster__limb hamster__limb--fr" />
-            <div className="hamster__limb hamster__limb--fl" />
-            <div className="hamster__limb hamster__limb--br" />
-            <div className="hamster__limb hamster__limb--bl" />
-            <div className="hamster__tail" />
-          </div>
-        </div>
-        <div className="spoke" />
-      </div>
-      <span className="text-xs text-default-500">{label}</span>
+    <div className="flex flex-col items-center justify-center py-20">
+      <MorphingSquare message={label} />
     </div>
   );
 }
