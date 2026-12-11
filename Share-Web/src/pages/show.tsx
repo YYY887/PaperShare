@@ -30,6 +30,7 @@ import {
 import { QRCodeSVG } from "qrcode.react";
 import { Navbar } from "@/components/navbar";
 import { AsciiOceanBackground } from "@/lib/ascii-sharks/react";
+import { CardStack, type CardStackItem } from "@/components/ui/card-stack";
 import { GithubIcon } from "@/components/icons";
 import { SSRWhaleCardModal } from "@/components/ssr-whale-card";
 import { useAppReleases } from "@/hooks/use-app-releases";
@@ -50,6 +51,19 @@ const MOBILE_SCREENSHOTS = Object.entries(MOBILE_SCREENSHOT_MODULES)
     src: mod.default,
     alt: `PaperShare 移动端界面预览 ${idx + 1}`,
   }));
+
+const MOBILE_TITLES = [
+  "资料广场 · 随时浏览",
+  "首页预览 · 秒看内容",
+  "积分签到 · 社区互动",
+  "个人中心 · 清晰管理",
+];
+const MOBILE_CARD_ITEMS: CardStackItem[] = MOBILE_SCREENSHOTS.map((shot, idx) => ({
+  id: idx + 1,
+  title: MOBILE_TITLES[idx] || shot.alt,
+  description: "点击卡片放大预览 · 支持左右滑动切换",
+  imageSrc: shot.src,
+}));
 
 const REPO_URL = siteConfig.links.github;
 const MCP_SNIPPET = `{
@@ -735,43 +749,23 @@ export default function ShowPage() {
             </a>
           </motion.div>
 
-          {/* Mobile Screenshots Gallery */}
-          {MOBILE_SCREENSHOTS.length > 0 && (
-            <div className="mt-12 grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-4">
-              {MOBILE_SCREENSHOTS.map((shot, idx) => (
-                <motion.div
-                  key={shot.src}
-                  initial={{ opacity: 0, y: 26 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.15 }}
-                  transition={{
-                    duration: 0.55,
-                    delay: idx * 0.08,
-                    ease: EASE_OUT,
-                  }}
-                >
-                  <TiltFrame
-                    maxTilt={7}
-                    onClick={() =>
-                      setLightbox({
-                        src: shot.src,
-                        alt: shot.alt,
-                      })
-                    }
-                    className="rounded-[1.75rem] bg-zinc-950/5 p-1.5 shadow-[0_24px_60px_-18px_rgba(15,23,42,0.2)] dark:bg-white/[0.06] dark:shadow-[0_24px_60px_-18px_rgba(0,0,0,0.65)]"
-                  >
-                    <img
-                      src={shot.src}
-                      alt={shot.alt}
-                      className="aspect-[9/19.5] w-full rounded-[1.45rem] object-cover"
-                    />
-                    <div className="pointer-events-none absolute right-3 bottom-3 z-20 inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-medium text-white opacity-0 backdrop-blur transition group-hover:opacity-100">
-                      <Maximize2 className="h-3 w-3" />
-                      <span>大图</span>
-                    </div>
-                  </TiltFrame>
-                </motion.div>
-              ))}
+          {/* Mobile Screenshots CardStack */}
+          {MOBILE_CARD_ITEMS.length > 0 && (
+            <div className="mt-10">
+              <CardStack
+                items={MOBILE_CARD_ITEMS}
+                initialIndex={0}
+                autoAdvance
+                intervalMs={2400}
+                pauseOnHover
+                showDots
+                onCardClick={(item) =>
+                  setLightbox({
+                    src: item.imageSrc,
+                    alt: item.title,
+                  })
+                }
+              />
             </div>
           )}
 
