@@ -15,7 +15,6 @@ import {
   ArrowRight,
   ArrowLeft,
   KeyRound,
-  ShieldCheck,
 } from "lucide-react";
 
 import api from "@/utils/api";
@@ -24,6 +23,7 @@ import { extractError, toastError, toastSuccess } from "@/utils/toast";
 import logoImg from "@/assets/icons/logo.png";
 import bgImg from "@/assets/icons/back.png";
 import bgNightImg from "@/assets/icons/back-night.png";
+import OtpField7 from "@/components/ui/p-otp-field-7";
 
 type AuthMode = "login" | "login-code" | "register" | "forgot";
 
@@ -43,10 +43,11 @@ export default function LoginPage() {
     newPassword: "",
   });
 
-  // 验证码倒计时
+  // 验证码倒计时 & 分步验证码视图
   const [countdown, setCountdown] = useState(0);
   const [sendingCode, setSendingCode] = useState(false);
   const [agreePolicy, setAgreePolicy] = useState(false);
+  const [otpStep, setOtpStep] = useState(false);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -74,20 +75,24 @@ export default function LoginPage() {
 
   const switchMode = (m: AuthMode) => {
     setMode(m);
+    setOtpStep(false);
+    setForm((p) => ({ ...p, code: "" }));
   };
 
-  const handleSendCode = async () => {
+  const handleSendCode = async (): Promise<boolean> => {
     if (!form.email) {
       toastError({ message: "请先输入邮箱" });
-      return;
+      return false;
     }
     setSendingCode(true);
     try {
       await api.post("/auth/send-code", { email: form.email });
       toastSuccess("验证码已发送", "请查收邮箱");
       startCountdown(60);
+      return true;
     } catch (err) {
       toastError(err, "发送失败");
+      return false;
     } finally {
       setSendingCode(false);
     }
@@ -108,14 +113,25 @@ export default function LoginPage() {
         toastSuccess("登录成功");
         navigate("/");
       } else if (mode === "login-code") {
-        if (!form.email) {
-          toastError({ message: "请输入邮箱" });
+        if (!otpStep) {
+          if (!form.email.trim()) {
+            toastError({ message: "请输入邮箱" });
+            setLoading(false);
+            return;
+          }
+          if (countdown === 0) {
+            const ok = await handleSendCode();
+            if (!ok) {
+              setLoading(false);
+              return;
+            }
+          }
+          setOtpStep(true);
           setLoading(false);
-
           return;
         }
         if (!form.code || form.code.trim().length < 4) {
-          toastError({ message: "请输入邮箱验证码" });
+          toastError({ message: "请输入完整的邮箱验证码" });
           setLoading(false);
 
           return;
@@ -124,20 +140,45 @@ export default function LoginPage() {
         toastSuccess("登录成功");
         navigate("/");
       } else if (mode === "register") {
-        if (!agreePolicy) {
-          toastError({ message: "请先勾选同意《用户协议》和《隐私政策》" });
+        if (!otpStep) {
+          if (!form.username.trim()) {
+            toastError({ message: "请输入用户名" });
+            setLoading(false);
+            return;
+          }
+          if (!form.email.trim()) {
+            toastError({ message: "请输入邮箱" });
+            setLoading(false);
+            return;
+          }
+          if (!form.password || form.password.length < 6) {
+            toastError({ message: "密码至少需要 6 位" });
+            setLoading(false);
+            return;
+          }
+          if (form.password !== form.confirmPassword) {
+            toastError({ message: "两次输入的密码不一致" });
+            setLoading(false);
+            return;
+          }
+          if (!agreePolicy) {
+            toastError({ message: "请先勾选同意《用户协议》和《隐私政策》" });
+            setLoading(false);
+            return;
+          }
+          if (countdown === 0) {
+            const ok = await handleSendCode();
+            if (!ok) {
+              setLoading(false);
+              return;
+            }
+          }
+          setOtpStep(true);
           setLoading(false);
-
           return;
         }
         if (!form.code || form.code.trim().length < 4) {
-          toastError({ message: "请输入邮箱验证码" });
-          setLoading(false);
-
-          return;
-        }
-        if (form.password !== form.confirmPassword) {
-          toastError({ message: "两次输入的密码不一致" });
+          toastError({ message: "请输入完整的邮箱验证码" });
           setLoading(false);
 
           return;
@@ -151,12 +192,39 @@ export default function LoginPage() {
         toastSuccess("注册成功", "已自动登录");
         navigate("/");
       } else {
-        if (form.newPassword !== form.confirmPassword) {
-          toastError({ message: "两次输入的密码不一致" });
+        if (!otpStep) {
+          if (!form.email.trim()) {
+            toastError({ message: "请输入注册邮箱" });
+            setLoading(false);
+            return;
+          }
+          if (!form.newPassword || form.newPassword.length < 6) {
+            toastError({ message: "新密码至少需要 6 位" });
+            setLoading(false);
+            return;
+          }
+          if (form.newPassword !== form.confirmPassword) {
+            toastError({ message: "两次输入的密码不一致" });
+            setLoading(false);
+            return;
+          }
+          if (countdown === 0) {
+            const ok = await handleSendCode();
+            if (!ok) {
+              setLoading(false);
+              return;
+            }
+          }
+          setOtpStep(true);
           setLoading(false);
           return;
         }
-        await resetPassword(form.email, form.code, form.newPassword);
+        if (!form.code || form.code.trim().length < 4) {
+          toastError({ message: "请输入完整的邮箱验证码" });
+          setLoading(false);
+          return;
+        }
+        await resetPassword(form.email, form.code.trim(), form.newPassword);
         toastSuccess("密码已重置", "已自动登录");
         navigate("/");
       }
@@ -273,192 +341,143 @@ export default function LoginPage() {
                   )}
 
                   {mode === "login-code" && (
-                    <>
-                      <FieldWithIcon
-                        autoComplete="email"
-                        icon={<Mail className="h-4 w-4" />}
-                        label="邮箱"
-                        placeholder="you@example.com"
-                        type="email"
-                        value={form.email}
-                        onChange={(v) => update("email", v)}
+                    otpStep ? (
+                      <OtpField7
+                        countdown={countdown}
+                        disabled={loading}
+                        email={form.email}
+                        sendingCode={sendingCode}
+                        title="验证邮箱并登录"
+                        value={form.code}
+                        onBack={() => setOtpStep(false)}
+                        onChange={(v) => update("code", v)}
+                        onResend={handleSendCode}
                       />
-                      <div className="space-y-1.5">
-                        <Label className="block text-xs font-medium text-default-700">
-                          邮箱验证码
-                        </Label>
-                        <div className="flex gap-2">
-                          <FieldShell
-                            icon={<ShieldCheck className="h-4 w-4" />}
+                    ) : (
+                      <>
+                        <FieldWithIcon
+                          autoComplete="email"
+                          icon={<Mail className="h-4 w-4" />}
+                          label="邮箱"
+                          placeholder="you@example.com"
+                          type="email"
+                          value={form.email}
+                          onChange={(v) => update("email", v)}
+                        />
+                        <div className="-mt-1 flex justify-end">
+                          <button
+                            className="text-[12px] text-default-500 transition-colors hover:text-foreground"
+                            type="button"
+                            onClick={() => switchMode("login")}
                           >
-                            <input
-                              className="h-full w-full bg-transparent text-sm text-foreground placeholder:text-default-400 focus:outline-none"
-                              maxLength={6}
-                              placeholder="6 位验证码"
-                              value={form.code}
-                              onChange={(e) => update("code", e.target.value)}
-                            />
-                          </FieldShell>
-                          <Button
-                            className="flex-shrink-0"
-                            isDisabled={sendingCode || countdown > 0}
-                            size="md"
-                            variant="outline"
-                            onPress={handleSendCode}
-                          >
-                            {countdown > 0
-                              ? `${countdown}s`
-                              : sendingCode
-                                ? "发送中"
-                                : "获取验证码"}
-                          </Button>
+                            密码登录
+                          </button>
                         </div>
-                      </div>
-                      <div className="-mt-1 flex justify-end">
-                        <button
-                          className="text-[12px] text-default-500 transition-colors hover:text-foreground"
-                          type="button"
-                          onClick={() => switchMode("login")}
-                        >
-                          密码登录
-                        </button>
-                      </div>
-                    </>
+                      </>
+                    )
                   )}
 
                   {mode === "register" && (
-                    <>
-                      <FieldWithIcon
-                        autoComplete="username"
-                        icon={<UserIcon className="h-4 w-4" />}
-                        label="用户名"
-                        placeholder="用于登录与展示"
-                        value={form.username}
-                        onChange={(v) => update("username", v)}
+                    otpStep ? (
+                      <OtpField7
+                        countdown={countdown}
+                        disabled={loading}
+                        email={form.email}
+                        sendingCode={sendingCode}
+                        title="输入注册验证码"
+                        value={form.code}
+                        onBack={() => setOtpStep(false)}
+                        onChange={(v) => update("code", v)}
+                        onResend={handleSendCode}
                       />
-                      <FieldWithIcon
-                        autoComplete="email"
-                        icon={<Mail className="h-4 w-4" />}
-                        label="邮箱"
-                        placeholder="you@example.com"
-                        type="email"
-                        value={form.email}
-                        onChange={(v) => update("email", v)}
-                      />
-                      <div className="space-y-1.5">
-                        <Label className="block text-xs font-medium text-default-700">
-                          邮箱验证码
-                        </Label>
-                        <div className="flex gap-2">
-                          <FieldShell
-                            icon={<ShieldCheck className="h-4 w-4" />}
-                          >
-                            <input
-                              className="h-full w-full bg-transparent text-sm text-foreground placeholder:text-default-400 focus:outline-none"
-                              maxLength={6}
-                              placeholder="6 位验证码"
-                              value={form.code}
-                              onChange={(e) => update("code", e.target.value)}
-                            />
-                          </FieldShell>
-                          <Button
-                            className="flex-shrink-0"
-                            isDisabled={sendingCode || countdown > 0}
-                            size="md"
-                            variant="outline"
-                            onPress={handleSendCode}
-                          >
-                            {countdown > 0
-                              ? `${countdown}s`
-                              : sendingCode
-                                ? "发送中"
-                                : "获取验证码"}
-                          </Button>
-                        </div>
-                      </div>
-                      <FieldWithIcon
-                        autoComplete="new-password"
-                        icon={<Lock className="h-4 w-4" />}
-                        label="密码"
-                        placeholder="至少 6 位"
-                        type="password"
-                        value={form.password}
-                        onChange={(v) => update("password", v)}
-                      />
-                      <FieldWithIcon
-                        autoComplete="new-password"
-                        icon={<Lock className="h-4 w-4" />}
-                        label="确认密码"
-                        placeholder="再次输入密码"
-                        type="password"
-                        value={form.confirmPassword}
-                        onChange={(v) => update("confirmPassword", v)}
-                      />
-                    </>
+                    ) : (
+                      <>
+                        <FieldWithIcon
+                          autoComplete="username"
+                          icon={<UserIcon className="h-4 w-4" />}
+                          label="用户名"
+                          placeholder="用于登录与展示"
+                          value={form.username}
+                          onChange={(v) => update("username", v)}
+                        />
+                        <FieldWithIcon
+                          autoComplete="email"
+                          icon={<Mail className="h-4 w-4" />}
+                          label="邮箱"
+                          placeholder="you@example.com"
+                          type="email"
+                          value={form.email}
+                          onChange={(v) => update("email", v)}
+                        />
+                        <FieldWithIcon
+                          autoComplete="new-password"
+                          icon={<Lock className="h-4 w-4" />}
+                          label="密码"
+                          placeholder="至少 6 位"
+                          type="password"
+                          value={form.password}
+                          onChange={(v) => update("password", v)}
+                        />
+                        <FieldWithIcon
+                          autoComplete="new-password"
+                          icon={<Lock className="h-4 w-4" />}
+                          label="确认密码"
+                          placeholder="再次输入密码"
+                          type="password"
+                          value={form.confirmPassword}
+                          onChange={(v) => update("confirmPassword", v)}
+                        />
+                      </>
+                    )
                   )}
 
                   {mode === "forgot" && (
-                    <>
-                      <FieldWithIcon
-                        autoComplete="email"
-                        icon={<Mail className="h-4 w-4" />}
-                        label="注册邮箱"
-                        placeholder="you@example.com"
-                        type="email"
-                        value={form.email}
-                        onChange={(v) => update("email", v)}
+                    otpStep ? (
+                      <OtpField7
+                        countdown={countdown}
+                        disabled={loading}
+                        email={form.email}
+                        sendingCode={sendingCode}
+                        title="验证邮箱并重置密码"
+                        value={form.code}
+                        onBack={() => setOtpStep(false)}
+                        onChange={(v) => update("code", v)}
+                        onResend={handleSendCode}
                       />
-                      <div className="space-y-1.5">
-                        <Label className="block text-xs font-medium text-default-700">
-                          邮箱验证码
-                        </Label>
-                        <div className="flex gap-2">
-                          <FieldShell icon={<ShieldCheck className="h-4 w-4" />}>
-                            <input
-                              className="h-full w-full bg-transparent text-sm text-foreground placeholder:text-default-400 focus:outline-none"
-                              placeholder="6 位验证码"
-                              maxLength={6}
-                              value={form.code}
-                              onChange={(e) => update("code", e.target.value)}
-                            />
-                          </FieldShell>
-                          <Button
-                            className="flex-shrink-0"
-                            isDisabled={sendingCode || countdown > 0}
-                            size="md"
-                            variant="outline"
-                            onPress={handleSendCode}
-                          >
-                            {countdown > 0
-                              ? `${countdown}s`
-                              : sendingCode
-                                ? "发送中"
-                                : "获取验证码"}
-                          </Button>
-                        </div>
-                      </div>
-                      <FieldWithIcon
-                        autoComplete="new-password"
-                        icon={<KeyRound className="h-4 w-4" />}
-                        label="新密码"
-                        placeholder="至少 6 位"
-                        type="password"
-                        value={form.newPassword}
-                        onChange={(v) => update("newPassword", v)}
-                      />
-                      <FieldWithIcon
-                        autoComplete="new-password"
-                        icon={<KeyRound className="h-4 w-4" />}
-                        label="确认新密码"
-                        placeholder="再次输入"
-                        type="password"
-                        value={form.confirmPassword}
-                        onChange={(v) => update("confirmPassword", v)}
-                      />
-                    </>
+                    ) : (
+                      <>
+                        <FieldWithIcon
+                          autoComplete="email"
+                          icon={<Mail className="h-4 w-4" />}
+                          label="注册邮箱"
+                          placeholder="you@example.com"
+                          type="email"
+                          value={form.email}
+                          onChange={(v) => update("email", v)}
+                        />
+                        <FieldWithIcon
+                          autoComplete="new-password"
+                          icon={<KeyRound className="h-4 w-4" />}
+                          label="新密码"
+                          placeholder="至少 6 位"
+                          type="password"
+                          value={form.newPassword}
+                          onChange={(v) => update("newPassword", v)}
+                        />
+                        <FieldWithIcon
+                          autoComplete="new-password"
+                          icon={<KeyRound className="h-4 w-4" />}
+                          label="确认新密码"
+                          placeholder="再次输入"
+                          type="password"
+                          value={form.confirmPassword}
+                          onChange={(v) => update("confirmPassword", v)}
+                        />
+                      </>
+                    )
                   )}
 
-                  {mode === "register" && (
+                  {mode === "register" && !otpStep && (
                     <label className="flex items-start gap-2 pt-1 text-[12px] text-default-600">
                       <input
                         checked={agreePolicy}
@@ -496,16 +515,20 @@ export default function LoginPage() {
                     variant="primary"
                   >
                     <span className="flex items-center justify-center gap-1.5">
-                      {loading
-                        ? "处理中..."
+                      {loading || sendingCode
+                        ? sendingCode
+                          ? "正在发送验证码..."
+                          : "处理中..."
                         : mode === "login"
                           ? "登录"
-                          : mode === "login-code"
-                            ? "验证码登录"
-                            : mode === "register"
-                              ? "创建账号"
-                              : "重置密码"}
-                      {!loading && (
+                          : !otpStep
+                            ? "下一步 · 获取验证码"
+                            : mode === "login-code"
+                              ? "验证并登录"
+                              : mode === "register"
+                                ? "完成注册"
+                                : "确认重置密码"}
+                      {!loading && !sendingCode && (
                         <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
                       )}
                     </span>
