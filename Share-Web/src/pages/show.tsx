@@ -29,6 +29,7 @@ import {
 
 import { QRCodeSVG } from "qrcode.react";
 import { Navbar } from "@/components/navbar";
+import { AsciiOceanBackground } from "@/lib/ascii-sharks/react";
 import { GithubIcon } from "@/components/icons";
 import { SSRWhaleCardModal } from "@/components/ssr-whale-card";
 import { useAppReleases } from "@/hooks/use-app-releases";
@@ -358,6 +359,8 @@ export default function ShowPage() {
 
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-[#fafafa] text-[#09090b] dark:bg-[#18181b] dark:text-[#f4f4f5]">
+      <AsciiOceanBackground />
+
       {/* Scroll progress hairline */}
       <motion.div
         aria-hidden="true"
@@ -365,6 +368,7 @@ export default function ShowPage() {
         className="fixed top-0 right-0 left-0 z-50 h-[2px] origin-left bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-500"
       />
 
+      <div className="relative z-10">
       <div className="hidden md:block">
         <Navbar />
       </div>
@@ -1258,6 +1262,7 @@ export default function ShowPage() {
           </motion.div>
         )}
       </AnimatePresence>
+      </div>
     </div>
   );
 }

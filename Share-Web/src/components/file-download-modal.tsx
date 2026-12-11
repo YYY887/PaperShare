@@ -166,20 +166,28 @@ export function FileDownloadModal({
     <AnimatePresence>
       {open && (
         <motion.div
-          initial={{ opacity: 0, y: 24, scale: 0.95 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 18, scale: 0.96 }}
-          transition={{ type: "spring", stiffness: 380, damping: 30 }}
-          className="fixed bottom-20 left-3 right-3 z-[95] sm:bottom-6 sm:left-auto sm:right-6 sm:w-[410px]"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          onClick={onClose}
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-zinc-950/35 p-4 backdrop-blur-sm dark:bg-black/55"
         >
-          <div className="relative overflow-hidden rounded-2xl border border-[#4c628a]/70 bg-[#324567]/95 p-5 text-white shadow-[0_22px_55px_-12px_rgba(15,23,42,0.55)] backdrop-blur-xl">
-            {/* 头部：Your Downloads + 关闭 */}
+          <motion.div
+            initial={{ opacity: 0, y: 18, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 14, scale: 0.95 }}
+            transition={{ type: "spring", stiffness: 380, damping: 28 }}
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-[420px] overflow-hidden rounded-2xl border border-zinc-200/90 bg-white/95 p-5 text-zinc-900 shadow-[0_24px_65px_-14px_rgba(15,23,42,0.2)] backdrop-blur-xl dark:border-[#4c628a]/70 dark:bg-[#324567]/95 dark:text-white dark:shadow-[0_22px_55px_-12px_rgba(15,23,42,0.6)]"
+          >
+            {/* 头部：我的下载 + 状态 + 关闭 */}
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <h3 className="text-[17px] font-bold tracking-tight text-white">
+                <h3 className="text-[17px] font-bold tracking-tight text-zinc-900 dark:text-white">
                   我的下载
                 </h3>
-                <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-medium text-[#cbd8f0]">
+                <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-600 dark:bg-white/10 dark:text-[#cbd8f0]">
                   {phase === "connecting" && "连接中"}
                   {phase === "downloading" &&
                     (progress !== null ? `${progress}%` : "传输中")}
@@ -191,7 +199,7 @@ export function FileDownloadModal({
                 type="button"
                 aria-label="关闭下载卡片"
                 onClick={onClose}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#b7c7e4] transition hover:bg-white/10 hover:text-white active:scale-95"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 active:scale-95 dark:text-[#b7c7e4] dark:hover:bg-white/10 dark:hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -210,12 +218,13 @@ export function FileDownloadModal({
                 style={{ backgroundColor: badge.bg }}
                 title={phase === "completed" ? "点击保存文件" : fileName}
               >
-                {/* 右上角折角 */}
+                {/* 右上角折角：亮色适配白底、暗色适配深蓝灰底 */}
                 <span
-                  className="absolute top-0 right-0 h-3.5 w-3.5"
-                  style={{
-                    background: `linear-gradient(225deg, #324567 48%, ${badge.fold} 52%)`,
-                  }}
+                  className="pointer-events-none absolute top-0 right-0 h-0 w-0 border-t-[14px] border-l-[14px] border-t-white border-l-transparent dark:border-t-[#324567]"
+                />
+                <span
+                  className="pointer-events-none absolute top-0 right-0 h-0 w-0 border-b-[14px] border-r-[14px] border-r-transparent"
+                  style={{ borderBottomColor: badge.fold }}
                 />
                 <span className="mt-1 text-[11px] font-extrabold tracking-tight text-white">
                   {badge.label}
@@ -224,12 +233,12 @@ export function FileDownloadModal({
 
               {/* 右侧文件名 + 进度条 + 状态操作行 */}
               <div className="min-w-0 flex-1 pt-0.5">
-                <p className="truncate text-[14px] font-semibold text-white">
+                <p className="truncate text-[14px] font-semibold text-zinc-900 dark:text-white">
                   {fileName}
                 </p>
 
                 {/* 进度条轨道 */}
-                <div className="relative mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#5b7198]">
+                <div className="relative mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200/90 dark:bg-[#5b7198]">
                   {phase === "connecting" && (
                     <motion.div
                       animate={{ x: ["-45%", "135%"] }}
@@ -238,7 +247,7 @@ export function FileDownloadModal({
                         repeat: Infinity,
                         ease: "easeInOut",
                       }}
-                      className="h-full w-2/5 rounded-full bg-[#52f2e8]"
+                      className="h-full w-2/5 rounded-full bg-sky-500 dark:bg-[#52f2e8]"
                     />
                   )}
 
@@ -247,7 +256,7 @@ export function FileDownloadModal({
                       <motion.div
                         animate={{ width: `${progress}%` }}
                         transition={{ duration: 0.2, ease: "easeOut" }}
-                        className="h-full rounded-full bg-[#52f2e8]"
+                        className="h-full rounded-full bg-sky-500 dark:bg-[#52f2e8]"
                       />
                     ) : (
                       <motion.div
@@ -257,7 +266,7 @@ export function FileDownloadModal({
                           repeat: Infinity,
                           ease: "easeInOut",
                         }}
-                        className="h-full w-2/5 rounded-full bg-[#52f2e8]"
+                        className="h-full w-2/5 rounded-full bg-sky-500 dark:bg-[#52f2e8]"
                       />
                     ))}
 
@@ -266,18 +275,18 @@ export function FileDownloadModal({
                       initial={{ width: "85%" }}
                       animate={{ width: "100%" }}
                       transition={{ duration: 0.25 }}
-                      className="h-full rounded-full bg-[#4ef2b8]"
+                      className="h-full rounded-full bg-emerald-500 dark:bg-[#4ef2b8]"
                     />
                   )}
 
                   {phase === "error" && (
-                    <div className="h-full w-full rounded-full bg-[#ff6b7d]/70" />
+                    <div className="h-full w-full rounded-full bg-rose-500/80 dark:bg-[#ff6b7d]/75" />
                   )}
                 </div>
 
                 {/* 底部信息与动作 */}
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                  <span className="font-medium tabular-nums text-[#d6e1f5]">
+                  <span className="font-medium tabular-nums text-zinc-500 dark:text-[#d6e1f5]">
                     {phase === "connecting" && "正在连接服务器..."}
                     {phase === "downloading" &&
                       (totalBytes > 0
@@ -288,12 +297,12 @@ export function FileDownloadModal({
                     {phase === "error" && (errorMessage || "下载失败")}
                   </span>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2.5">
                     {(phase === "connecting" || phase === "downloading") && (
                       <button
                         type="button"
                         onClick={onClose}
-                        className="font-semibold text-white/90 transition hover:text-white"
+                        className="font-semibold text-zinc-600 transition hover:text-zinc-900 dark:text-white/90 dark:hover:text-white"
                       >
                         取消
                       </button>
@@ -304,7 +313,7 @@ export function FileDownloadModal({
                         <button
                           type="button"
                           onClick={handleSaveFile}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#52f2e8] px-2.5 py-1 text-[11px] font-bold text-[#15253d] transition hover:brightness-105 active:scale-95"
+                          className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-zinc-800 active:scale-95 dark:bg-[#52f2e8] dark:text-[#15253d] dark:hover:brightness-105"
                         >
                           <Download className="h-3 w-3" />
                           保存
@@ -312,7 +321,7 @@ export function FileDownloadModal({
                         <button
                           type="button"
                           onClick={handleShareFile}
-                          className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-white/25 active:scale-95"
+                          className="inline-flex items-center gap-1 rounded-lg bg-zinc-100 px-2.5 py-1 text-[11px] font-semibold text-zinc-700 transition hover:bg-zinc-200 active:scale-95 dark:bg-white/15 dark:text-white dark:hover:bg-white/25"
                         >
                           <Share2 className="h-3 w-3" />
                           分享
@@ -321,11 +330,11 @@ export function FileDownloadModal({
                           <button
                             type="button"
                             onClick={handleCopyLink}
-                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[#cbd8f0] transition hover:text-white"
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 transition hover:text-zinc-700 dark:text-[#cbd8f0] dark:hover:text-white"
                             title="复制直链"
                           >
                             {copied ? (
-                              <Check className="h-3.5 w-3.5 text-[#4ef2b8]" />
+                              <Check className="h-3.5 w-3.5 text-emerald-500 dark:text-[#4ef2b8]" />
                             ) : (
                               <Copy className="h-3.5 w-3.5" />
                             )}
@@ -338,7 +347,7 @@ export function FileDownloadModal({
                       <button
                         type="button"
                         onClick={onRetry}
-                        className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-white/25"
+                        className="inline-flex items-center gap-1 rounded-lg bg-zinc-100 px-2.5 py-1 text-[11px] font-semibold text-zinc-800 transition hover:bg-zinc-200 dark:bg-white/15 dark:text-white dark:hover:bg-white/25"
                       >
                         <RotateCcw className="h-3 w-3" />
                         重试
@@ -348,7 +357,7 @@ export function FileDownloadModal({
                 </div>
               </div>
             </div>
-          </div>
+          </motion.div>
         </motion.div>
       )}
     </AnimatePresence>,
