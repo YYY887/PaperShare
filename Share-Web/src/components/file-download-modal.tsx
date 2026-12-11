@@ -117,32 +117,43 @@ export function FileDownloadModal({
         : inferMimeType(fileName, fileType);
     const shareFile = new File([blob], fileName, { type: mimeType });
 
-    try {
-      if (
-        typeof navigator.canShare === "function" &&
-        navigator.canShare({ files: [shareFile] })
-      ) {
+    // 1. 优先尝试系统原生文件分享
+    if (
+      typeof navigator.canShare === "function" &&
+      navigator.canShare({ files: [shareFile] })
+    ) {
+      try {
         await navigator.share({
           files: [shareFile],
           title: fileName,
         });
         return;
+      } catch (err: any) {
+        if (err?.name === "AbortError") return;
+        // 部分浏览器对 docx/pdf 等文件类型会抛出 NotAllowedError，继续降级为链接分享
       }
+    }
 
-      if (typeof navigator.share === "function") {
+    // 2. 降级为系统链接分享
+    if (typeof navigator.share === "function") {
+      try {
         await navigator.share({
           title: fileName,
           text: `PaperShare 学习资料：${fileName}`,
           url: window.location.href,
         });
         return;
+      } catch (err: any) {
+        if (err?.name === "AbortError") return;
       }
+    }
 
+    // 3. 最终降级为复制链接，并引导直接保存文件
+    try {
       await navigator.clipboard.writeText(downloadUrl || window.location.href);
-      toastSuccess("已复制分享链接", "当前浏览器不支持系统文件分享，可点击「保存文件」下载到本地");
-    } catch (err: any) {
-      if (err?.name === "AbortError") return;
-      toastError(err, "分享失败，请尝试点击「保存文件」");
+      toastSuccess("已复制分享链接", "当前浏览器限制了系统直接分享，可点击「保存文件」下载到本地");
+    } catch {
+      toastError({ message: "当前环境不支持系统分享，请点击「保存文件」直接保存" });
     }
   };
 
