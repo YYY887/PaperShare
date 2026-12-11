@@ -83,7 +83,7 @@ export function LiquidGlassTabBar({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
       style={{ touchAction: "none" }}
-      className={`relative grid w-full max-w-[340px] select-none rounded-full border border-white/75 bg-white/60 p-1.5 shadow-[0_14px_38px_-10px_rgba(15,23,42,0.22),inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-2xl backdrop-saturate-150 dark:border-white/15 dark:bg-zinc-900/60 dark:shadow-[0_18px_42px_-12px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.18)] ${className}`}
+      className={`relative grid w-full max-w-[340px] select-none rounded-full border border-white/75 bg-white/65 p-1.5 shadow-[0_14px_38px_-10px_rgba(15,23,42,0.22),inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-xl backdrop-saturate-150 dark:border-white/15 dark:bg-zinc-900/65 dark:shadow-[0_18px_42px_-12px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.18)] ${className}`}
     >
       {/* 顶部液态高光折射线 */}
       <span className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/90 to-transparent dark:via-white/30" />
@@ -106,7 +106,7 @@ export function LiquidGlassTabBar({
             damping: pressing ? 28 : 30,
           }}
           style={{ width: `${100 / count}%` }}
-          className={`pointer-events-none absolute inset-y-0 left-0 rounded-full border transition-shadow duration-200 ${
+          className={`pointer-events-none absolute inset-y-0 left-0 transform-gpu rounded-full border will-change-transform transition-shadow duration-200 ${
             pressing
               ? "border-white/90 bg-white/85 shadow-[0_10px_28px_-6px_rgba(15,23,42,0.28),inset_0_1px_1px_rgba(255,255,255,1)] dark:border-white/35 dark:bg-white/22 dark:shadow-[0_12px_28px_-6px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,255,255,0.35)]"
               : "border-white/80 bg-white/75 shadow-[0_4px_14px_-4px_rgba(15,23,42,0.16),inset_0_1px_0_rgba(255,255,255,0.95)] dark:border-white/20 dark:bg-white/14 dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.22)]"

@@ -48,6 +48,7 @@ export default function LoginPage() {
   const [sendingCode, setSendingCode] = useState(false);
   const [agreePolicy, setAgreePolicy] = useState(false);
   const [otpStep, setOtpStep] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -70,13 +71,66 @@ export default function LoginPage() {
     }, 1000);
   };
 
-  const update = (field: keyof typeof form, value: string) =>
+  const update = (field: keyof typeof form, value: string) => {
     setForm((p) => ({ ...p, [field]: value }));
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
 
   const switchMode = (m: AuthMode) => {
     setMode(m);
     setOtpStep(false);
+    setFieldErrors({});
     setForm((p) => ({ ...p, code: "" }));
+  };
+
+  const validateRegisterInputs = (): boolean => {
+    const errors: Record<string, string> = {};
+    const username = form.username.trim();
+    const email = form.email.trim();
+
+    if (!username) {
+      errors.username = "请输入用户名";
+    } else if (username.length < 2 || username.length > 20) {
+      errors.username = "用户名长度需在 2-20 个字符之间";
+    } else if (/@|\s/.test(username)) {
+      errors.username = "用户名不能包含 @ 或空格";
+    }
+
+    if (!email) {
+      errors.email = "请输入邮箱地址";
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      errors.email = "请输入有效的邮箱地址";
+    }
+
+    if (!form.password) {
+      errors.password = "请输入密码";
+    } else if (form.password.length < 6) {
+      errors.password = "密码至少需要 6 位";
+    }
+
+    if (!form.confirmPassword) {
+      errors.confirmPassword = "请再次输入密码";
+    } else if (form.password !== form.confirmPassword) {
+      errors.confirmPassword = "两次输入的密码不一致";
+    }
+
+    setFieldErrors(errors);
+    const firstMsg = Object.values(errors)[0];
+    if (firstMsg) {
+      toastError({ message: firstMsg });
+      return false;
+    }
+
+    if (!agreePolicy) {
+      toastError({ message: "请先勾选同意《用户协议》和《隐私政策》" });
+      return false;
+    }
+    return true;
   };
 
   const handleSendCode = async (): Promise<boolean> => {
@@ -141,31 +195,29 @@ export default function LoginPage() {
         navigate("/");
       } else if (mode === "register") {
         if (!otpStep) {
-          if (!form.username.trim()) {
-            toastError({ message: "请输入用户名" });
+          if (!validateRegisterInputs()) {
             setLoading(false);
             return;
           }
-          if (!form.email.trim()) {
-            toastError({ message: "请输入邮箱" });
+
+          // 预检查用户名和邮箱是否已被占用，有问题直接拦截并反馈
+          try {
+            await api.post("/auth/check-register", {
+              username: form.username.trim(),
+              email: form.email.trim(),
+            });
+          } catch (checkErr: any) {
+            const detail = extractError(checkErr, "信息校验未通过");
+            if (detail.includes("用户名")) {
+              setFieldErrors((prev) => ({ ...prev, username: detail }));
+            } else if (detail.includes("邮箱")) {
+              setFieldErrors((prev) => ({ ...prev, email: detail }));
+            }
+            toastError(checkErr, detail);
             setLoading(false);
             return;
           }
-          if (!form.password || form.password.length < 6) {
-            toastError({ message: "密码至少需要 6 位" });
-            setLoading(false);
-            return;
-          }
-          if (form.password !== form.confirmPassword) {
-            toastError({ message: "两次输入的密码不一致" });
-            setLoading(false);
-            return;
-          }
-          if (!agreePolicy) {
-            toastError({ message: "请先勾选同意《用户协议》和《隐私政策》" });
-            setLoading(false);
-            return;
-          }
+
           if (countdown === 0) {
             const ok = await handleSendCode();
             if (!ok) {
@@ -394,14 +446,16 @@ export default function LoginPage() {
                       <>
                         <FieldWithIcon
                           autoComplete="username"
+                          error={fieldErrors.username}
                           icon={<UserIcon className="h-4 w-4" />}
                           label="用户名"
-                          placeholder="用于登录与展示"
+                          placeholder="2-20 个字符，不可含 @ 或空格"
                           value={form.username}
                           onChange={(v) => update("username", v)}
                         />
                         <FieldWithIcon
                           autoComplete="email"
+                          error={fieldErrors.email}
                           icon={<Mail className="h-4 w-4" />}
                           label="邮箱"
                           placeholder="you@example.com"
@@ -411,6 +465,7 @@ export default function LoginPage() {
                         />
                         <FieldWithIcon
                           autoComplete="new-password"
+                          error={fieldErrors.password}
                           icon={<Lock className="h-4 w-4" />}
                           label="密码"
                           placeholder="至少 6 位"
@@ -420,6 +475,7 @@ export default function LoginPage() {
                         />
                         <FieldWithIcon
                           autoComplete="new-password"
+                          error={fieldErrors.confirmPassword}
                           icon={<Lock className="h-4 w-4" />}
                           label="确认密码"
                           placeholder="再次输入密码"
@@ -569,17 +625,27 @@ export default function LoginPage() {
 function FieldShell({
   icon,
   children,
+  error,
   className = "",
 }: {
   icon: React.ReactNode;
   children: React.ReactNode;
+  error?: string;
   className?: string;
 }) {
   return (
     <div
-      className={`group flex h-10 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 transition-all focus-within:border-foreground/30 focus-within:ring-2 focus-within:ring-foreground/10 hover:border-foreground/20 ${className}`}
+      className={`group flex h-10 items-center gap-2 rounded-xl border bg-[var(--card)] px-3 transition-all ${
+        error
+          ? "border-rose-500/80 ring-2 ring-rose-500/15"
+          : "border-[var(--border)] focus-within:border-foreground/30 focus-within:ring-2 focus-within:ring-foreground/10 hover:border-foreground/20"
+      } ${className}`}
     >
-      <span className="text-default-400 transition-colors group-focus-within:text-foreground">
+      <span
+        className={`transition-colors ${
+          error ? "text-rose-500" : "text-default-400 group-focus-within:text-foreground"
+        }`}
+      >
         {icon}
       </span>
       {children}
@@ -596,6 +662,7 @@ function FieldWithIcon({
   value,
   onChange,
   autoComplete,
+  error,
 }: {
   label: string;
   icon: React.ReactNode;
@@ -604,13 +671,14 @@ function FieldWithIcon({
   value: string;
   onChange: (v: string) => void;
   autoComplete?: string;
+  error?: string;
 }) {
   return (
     <TextField fullWidth>
       <Label className="mb-1.5 block text-xs font-medium text-default-700">
         {label}
       </Label>
-      <FieldShell icon={icon}>
+      <FieldShell error={error} icon={icon}>
         <Input
           autoComplete={autoComplete}
           className="h-full flex-1 border-0 bg-transparent p-0 text-sm shadow-none ring-0 focus:outline-none focus:ring-0"
@@ -620,6 +688,9 @@ function FieldWithIcon({
           onChange={(e) => onChange(e.target.value)}
         />
       </FieldShell>
+      {error && (
+        <p className="mt-1 text-[11px] font-medium text-rose-500">{error}</p>
+      )}
     </TextField>
   );
 }

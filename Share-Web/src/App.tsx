@@ -1,4 +1,4 @@
-import { Route, Routes, Navigate } from "react-router-dom";
+import { Route, Routes, Navigate, useLocation } from "react-router-dom";
 
 import { useAuth } from "@/contexts/AuthContext";
 
@@ -22,6 +22,7 @@ import ProfileSettingsPage from "@/pages/profile/settings";
 import { PageLoader } from "@/components/page-loader";
 import { WechatBrowserTip } from "@/components/wechat-browser-tip";
 import { AndroidAppTip } from "@/components/android-app-tip";
+import { MobileTabBar } from "@/components/mobile-tab-bar";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -41,7 +42,14 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+const HIDE_TABBAR_PREFIXES = ["/login", "/show", "/mcp-auth"];
+
 function App() {
+  const location = useLocation();
+  const showMobileTabBar = !HIDE_TABBAR_PREFIXES.some((p) =>
+    location.pathname.startsWith(p),
+  );
+
   return (
     <>
       <WechatBrowserTip />
@@ -149,6 +157,7 @@ function App() {
         path="/match"
       />
     </Routes>
+      {showMobileTabBar && <MobileTabBar />}
     </>
   );
 }

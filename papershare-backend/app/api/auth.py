@@ -21,6 +21,36 @@ class ResetPasswordRequest(BaseModel):
     code: str
     new_password: str
 
+class CheckRegisterRequest(BaseModel):
+    username: str
+    email: EmailStr
+
+
+@router.post("/check-register")
+async def check_register_availability(
+    request: CheckRegisterRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """注册前预检查用户名与邮箱格式及占用情况"""
+    username = (request.username or "").strip()
+    email = str(request.email).strip()
+
+    if len(username) < 2 or len(username) > 20:
+        raise HTTPException(status_code=400, detail="用户名长度需在 2-20 个字符之间")
+    if "@" in username or any(ch.isspace() for ch in username):
+        raise HTTPException(status_code=400, detail="用户名不能包含 @ 或空格")
+
+    existing_user = await db.scalar(select(User).where(User.username == username))
+    if existing_user:
+        raise HTTPException(status_code=400, detail="用户名已存在，请更换其他用户名")
+
+    existing_email = await db.scalar(select(User).where(User.email == email))
+    if existing_email:
+        raise HTTPException(status_code=400, detail="该邮箱已被注册，请直接登录")
+
+    return {"ok": True}
+
+
 @router.post("/send-code")
 async def send_code(request: SendCodeRequest, db: AsyncSession = Depends(get_db)):
     """发送邮箱验证码"""
