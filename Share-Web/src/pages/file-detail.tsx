@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Card } from "@heroui/react/card";
 import { Button } from "@heroui/react/button";
@@ -11,6 +11,10 @@ import api from "@/utils/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { EmptyState, PageLoader } from "@/components/page-loader";
 import { FilePreviewInline } from "@/components/file-preview-inline";
+import {
+  FileDownloadModal,
+  type DownloadPhase,
+} from "@/components/file-download-modal";
 import { getDisplayFileName } from "@/components/file-icon";
 import { toastError, toastSuccess } from "@/utils/toast";
 import { avatarUrl, formatDateTime, formatFileSize } from "@/utils/format";
@@ -42,6 +46,37 @@ export default function FileDetailPage() {
   const [loading, setLoading] = useState(true);
   const [downloadCost, setDownloadCost] = useState<number | null>(null);
   const [hasDownloaded, setHasDownloaded] = useState(false);
+
+  const [dlOpen, setDlOpen] = useState(false);
+  const [dlPhase, setDlPhase] = useState<DownloadPhase>("connecting");
+  const [dlFileName, setDlFileName] = useState("");
+  const [dlTotalBytes, setDlTotalBytes] = useState(0);
+  const [dlLoadedBytes, setDlLoadedBytes] = useState(0);
+  const [dlBlob, setDlBlob] = useState<Blob | null>(null);
+  const [dlBlobUrl, setDlBlobUrl] = useState<string | null>(null);
+  const [dlDirectUrl, setDlDirectUrl] = useState<string | null>(null);
+  const [dlError, setDlError] = useState("");
+  const dlAbortRef = useRef<AbortController | null>(null);
+  const dlBlobUrlRef = useRef<string | null>(null);
+
+  const cleanupDownloadResources = () => {
+    if (dlAbortRef.current) {
+      dlAbortRef.current.abort();
+      dlAbortRef.current = null;
+    }
+    if (dlBlobUrlRef.current) {
+      URL.revokeObjectURL(dlBlobUrlRef.current);
+      dlBlobUrlRef.current = null;
+    }
+    setDlBlobUrl(null);
+    setDlBlob(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      cleanupDownloadResources();
+    };
+  }, []);
 
   useEffect(() => {
     if (!id) return;
@@ -100,48 +135,97 @@ export default function FileDetailPage() {
 
   const isWechat = /MicroMessenger/i.test(navigator.userAgent);
 
+  const handleCloseDownloadModal = () => {
+    setDlOpen(false);
+    cleanupDownloadResources();
+  };
+
   const handleDownload = async () => {
     if (!user) return navigate("/login");
     if (isWechat) {
       toastError({ message: "请点击右上角「...」选择「在浏览器中打开」后下载" });
-
       return;
     }
+
+    cleanupDownloadResources();
+    const controller = new AbortController();
+    dlAbortRef.current = controller;
+
+    const fallbackName = file ? getDisplayFileName(file.name, file.file_type) : `file-${id}`;
+    setDlFileName(fallbackName);
+    setDlTotalBytes(file?.file_size || 0);
+    setDlLoadedBytes(0);
+    setDlDirectUrl(null);
+    setDlError("");
+    setDlPhase("connecting");
+    setDlOpen(true);
+
     try {
-      const { data } = await api.get(`/files/${id}/download`);
+      const { data } = await api.get(`/files/${id}/download`, {
+        signal: controller.signal,
+      });
+      const resolvedName = data.download_name || fallbackName;
+      setDlFileName(resolvedName);
+      setDlDirectUrl(data.download_url || null);
+
+      if (data.is_new_download) {
+        if (file) setFile({ ...file, download_count: file.download_count + 1 });
+        setHasDownloaded(true);
+        refreshUser();
+      } else {
+        setHasDownloaded(true);
+      }
+
       const apiBase = (api.defaults.baseURL || "/api").replace(/\/$/, "");
       const streamDownloadUrl = data.stream_url
         ? `${apiBase}${data.stream_url}`
         : data.download_url;
 
-      // 优先走同源强制下载流接口（application/octet-stream + attachment），避免 iOS Safari 直接预览 PDF
-      const link = document.createElement("a");
-      link.href = streamDownloadUrl;
-      if (data.download_name) {
-        link.download = data.download_name;
-      }
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-
-      // 同时复制链接到剪贴板作为备用
-      try {
-        await navigator.clipboard.writeText(data.download_url);
-      } catch {
-        /* 剪贴板不可用时忽略 */
+      const resp = await fetch(streamDownloadUrl, { signal: controller.signal });
+      if (!resp.ok) {
+        throw new Error(`下载请求失败 (${resp.status})`);
       }
 
-      if (data.is_new_download) {
-        if (file) setFile({ ...file, download_count: file.download_count + 1 });
-        setHasDownloaded(true);
-        toastSuccess("下载链接已复制", "如未自动下载，请粘贴链接到浏览器打开");
-        refreshUser();
+      const headerLen = Number(resp.headers.get("content-length") || 0);
+      const total = headerLen > 0 ? headerLen : file?.file_size || 0;
+      setDlTotalBytes(total);
+      setDlPhase("downloading");
+
+      let finalBlob: Blob;
+      if (resp.body) {
+        const reader = resp.body.getReader();
+        const chunks: BlobPart[] = [];
+        let received = 0;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            chunks.push(value);
+            received += value.byteLength;
+            setDlLoadedBytes(received);
+          }
+        }
+        finalBlob = new Blob(chunks);
       } else {
-        setHasDownloaded(true);
-        toastSuccess("下载链接已复制", "如未自动下载，请粘贴链接到浏览器打开");
+        finalBlob = await resp.blob();
+        setDlLoadedBytes(finalBlob.size);
       }
-    } catch (err) {
-      toastError(err, "下载失败");
+
+      const nextUrl = URL.createObjectURL(finalBlob);
+      dlBlobUrlRef.current = nextUrl;
+      setDlBlob(finalBlob);
+      setDlBlobUrl(nextUrl);
+      setDlPhase("completed");
+      toastSuccess("下载完成", "可点击保存或分享文件");
+    } catch (err: any) {
+      if (err?.name === "AbortError" || err?.code === "ERR_CANCELED") {
+        return;
+      }
+      const msg =
+        err?.response?.data?.detail || err?.message || "下载失败，请稍后重试";
+      setDlError(msg);
+      setDlPhase("error");
     }
   };
 
@@ -342,6 +426,20 @@ export default function FileDetailPage() {
           </Button>
         </div>
       </div>
+      <FileDownloadModal
+        blob={dlBlob}
+        blobUrl={dlBlobUrl}
+        downloadUrl={dlDirectUrl}
+        errorMessage={dlError}
+        fileName={dlFileName}
+        fileType={file.file_type}
+        loadedBytes={dlLoadedBytes}
+        open={dlOpen}
+        phase={dlPhase}
+        totalBytes={dlTotalBytes}
+        onClose={handleCloseDownloadModal}
+        onRetry={handleDownload}
+      />
     </DefaultLayout>
   );
 }

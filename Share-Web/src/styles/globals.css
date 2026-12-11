@@ -449,3 +449,17 @@ input[type="number"]::-webkit-outer-spin-button {
   from { transform: rotateY(0deg); }
   to { transform: rotateY(360deg); }
 }
+
+/* 防止移动端聚焦输入框时自动放大页面，并抑制双击缩放 */
+html,
+body {
+  touch-action: manipulation;
+}
+
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
