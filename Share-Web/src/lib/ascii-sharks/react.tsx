@@ -51,7 +51,7 @@ export function AsciiOceanBackground({
       fish: 24,
       pointer: true,
       clearCentre: false,
-      contain: true,
+      contain: false,
     });
 
     const observer = new MutationObserver(() => {
