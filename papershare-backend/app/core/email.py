@@ -2,6 +2,7 @@
 邮件发送工具
 """
 import aiosmtplib
+import ssl
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from email.utils import formataddr
@@ -14,6 +15,28 @@ from app.core.config import settings
 
 # 验证码存储（生产环境建议使用 Redis）
 verification_codes = {}  # {email: {"code": "123456", "expires": datetime}}
+
+
+def _build_smtp_tls_context() -> ssl.SSLContext:
+    """构建兼容 OpenSSL 3.0 的 TLS 上下文，忽略部分邮件服务器关闭连接时未发送 close_notify 导致的 Unexpected EOF。"""
+    ctx = ssl.create_default_context()
+    ctx.options |= getattr(ssl, "OP_IGNORE_UNEXPECTED_EOF", 0)
+    return ctx
+
+
+async def _smtp_send(message: MIMEMultipart, smtp_user: str, smtp_password: str) -> None:
+    port = int(settings.SMTP_PORT or 587)
+    await aiosmtplib.send(
+        message,
+        hostname=settings.SMTP_HOST,
+        port=port,
+        username=smtp_user,
+        password=smtp_password,
+        use_tls=(port == 465),
+        start_tls=(port == 587),
+        tls_context=_build_smtp_tls_context(),
+        timeout=15,
+    )
 
 
 async def send_email(
@@ -46,15 +69,7 @@ async def send_email(
         message.attach(html_part)
         
         # 发送邮件
-        await aiosmtplib.send(
-            message,
-            hostname=settings.SMTP_HOST,
-            port=settings.SMTP_PORT,
-            username=settings.SMTP_USER,
-            password=settings.SMTP_PASSWORD,
-            use_tls=True if settings.SMTP_PORT == 465 else False,
-            start_tls=True if settings.SMTP_PORT == 587 else False,
-        )
+        await _smtp_send(message, settings.SMTP_USER, settings.SMTP_PASSWORD)
         
         return True
     except Exception as e:
@@ -370,15 +385,7 @@ async def send_verification_code(
         message.attach(html_part)
         
         # 发送邮件
-        await aiosmtplib.send(
-            message,
-            hostname=settings.SMTP_HOST,
-            port=settings.SMTP_PORT,
-            username=smtp_user,
-            password=smtp_password,
-            use_tls=True if settings.SMTP_PORT == 465 else False,
-            start_tls=True if settings.SMTP_PORT == 587 else False,
-        )
+        await _smtp_send(message, smtp_user, smtp_password)
         
         return True, "验证码已发送"
     except Exception as e:

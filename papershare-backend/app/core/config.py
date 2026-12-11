@@ -67,7 +67,7 @@ class Settings(BaseSettings):
     
     # 邮件配置
     SMTP_HOST: str = "smtp.example.com"
-    SMTP_PORT: int = 465
+    SMTP_PORT: int = 587
     SMTP_USER: str = ""
     SMTP_PASSWORD: str = ""
     SMTP_FROM_EMAIL: str = "noreply@qianqiuhe.com"
