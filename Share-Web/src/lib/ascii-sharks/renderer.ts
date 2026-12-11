@@ -1023,14 +1023,18 @@ export class AsciiRenderer {
       const roll = hash3(key, tick, 7);
 
       if (flag === FLAG_EDGE) {
-        // Soft, anti-aliased silhouette: no block, just a light glyph.
+        // Soft, anti-aliased silhouette: no block, just a light glyph (or soft block when not full ASCII).
         const set = shade >= 0.5 ? EDGE_HEAVY : EDGE_LIGHT;
         const g = (70 + shade * 80) * dim;
         ctx.fillStyle =
           stage === "full" && palette.accents.length && roll < 0.07
             ? palette.accents[key % palette.accents.length]
             : palette.tone(g, tr, tg, tb);
-        ctx.fillText(set[(key >>> 8) % set.length], x + cw / 2, y + ch / 2 + 1);
+        if (stage !== "full") {
+          ctx.fillRect(x + 2, y + 2, Math.max(2, cw - 4), Math.max(2, ch - 4));
+        } else {
+          ctx.fillText(set[(key >>> 8) % set.length], x + cw / 2, y + ch / 2 + 1);
+        }
         continue;
       }
 
@@ -1128,7 +1132,16 @@ export class AsciiRenderer {
       if (!bucket.length) continue;
       ctx.fillStyle = this.fishStyles[b];
       for (const i of bucket) {
-        ctx.fillText("-", (i % cols) * cw + cw / 2, ((i / cols) | 0) * ch + ch / 2 + 1);
+        if (this.stage !== "full") {
+          ctx.fillRect(
+            (i % cols) * cw + 2,
+            ((i / cols) | 0) * ch + Math.round(ch * 0.35),
+            Math.max(3, cw - 3),
+            Math.max(2, Math.round(ch * 0.3)),
+          );
+        } else {
+          ctx.fillText("-", (i % cols) * cw + cw / 2, ((i / cols) | 0) * ch + ch / 2 + 1);
+        }
       }
     }
   }
@@ -1142,7 +1155,11 @@ export class AsciiRenderer {
       const row = (i / cols) | 0;
       const [r, g, b] = h > 0.5 ? palette.heatHot : palette.heatCool;
       ctx.fillStyle = `rgba(${r},${g},${b},${(h > 0.5 ? h : h * 1.6).toFixed(2)})`;
-      ctx.fillText(h > 0.6 ? "*" : "·", col * cw + cw / 2, row * ch + ch / 2 + 1);
+      if (this.stage !== "full") {
+        ctx.fillRect(col * cw + 2, row * ch + 2, Math.max(2, cw - 4), Math.max(2, ch - 4));
+      } else {
+        ctx.fillText(h > 0.6 ? "*" : "·", col * cw + cw / 2, row * ch + ch / 2 + 1);
+      }
     }
   }
 

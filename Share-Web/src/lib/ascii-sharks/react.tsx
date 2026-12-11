@@ -47,8 +47,11 @@ export function AsciiOceanBackground({
 
     const engine = new OceanEngine(canvas, sharks, {
       theme: getTheme(),
+      stage: "silhouette",
+      fish: 24,
       pointer: true,
-      clearCentre: true,
+      clearCentre: false,
+      contain: true,
     });
 
     const observer = new MutationObserver(() => {
@@ -70,7 +73,7 @@ export function AsciiOceanBackground({
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className={`pointer-events-none fixed inset-0 z-0 h-full w-full font-mono opacity-[0.38] mix-blend-multiply dark:opacity-[0.42] dark:mix-blend-screen ${className}`}
+      className={`pointer-events-none fixed inset-0 z-0 h-full w-full font-mono opacity-[0.14] blur-[2.5px] mix-blend-multiply dark:opacity-[0.18] dark:mix-blend-screen ${className}`}
     />
   );
 }
