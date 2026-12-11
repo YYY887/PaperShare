@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { ChevronLeft, ChevronRight, Maximize2 } from "lucide-react";
+import IPhoneMockup from "@/components/ui/iphone-mockup";
 
 export interface CardStackItem {
   id: string | number;
@@ -135,23 +136,17 @@ export function CardStack({
                 isActive ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
               }`}
             >
-              <div
-                className={`relative overflow-hidden rounded-[2rem] border p-1.5 backdrop-blur-md transition-shadow duration-300 ${
-                  isActive
-                    ? "border-zinc-300/90 bg-white/90 shadow-[0_28px_70px_-16px_rgba(15,23,42,0.32)] dark:border-white/20 dark:bg-zinc-900/90 dark:shadow-[0_28px_70px_-16px_rgba(0,0,0,0.75)]"
-                    : "border-zinc-200/70 bg-white/75 shadow-[0_18px_40px_-14px_rgba(15,23,42,0.18)] dark:border-white/10 dark:bg-zinc-900/70 dark:shadow-[0_18px_40px_-14px_rgba(0,0,0,0.55)]"
-                }`}
-              >
-                <div className="relative overflow-hidden rounded-[1.6rem] bg-zinc-100 dark:bg-zinc-950">
+              <IPhoneMockup>
+                <div className="relative">
                   <img
                     src={item.imageSrc}
                     alt={item.title}
                     draggable={false}
-                    className="aspect-[9/19] w-full object-cover object-top"
+                    className="aspect-[9/19.5] w-full object-cover object-top"
                   />
 
                   {/* 底部柔和信息渐变 */}
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent px-3.5 pt-10 pb-3 text-left text-white">
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent px-3.5 pt-10 pb-4 text-left text-white">
                     <p className="truncate text-xs font-semibold">{item.title}</p>
                     {item.description && (
                       <p className="mt-0.5 truncate text-[10px] text-white/75">
@@ -161,13 +156,13 @@ export function CardStack({
                   </div>
 
                   {isActive && onCardClick && (
-                    <div className="pointer-events-none absolute top-3 right-3 inline-flex items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-[10px] font-medium text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100">
+                    <div className="pointer-events-none absolute top-7 right-3 inline-flex items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-[10px] font-medium text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100">
                       <Maximize2 className="h-3 w-3" />
                       <span>大图</span>
                     </div>
                   )}
                 </div>
-              </div>
+              </IPhoneMockup>
             </motion.div>
           );
         })}

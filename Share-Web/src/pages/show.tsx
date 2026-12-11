@@ -31,6 +31,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { Navbar } from "@/components/navbar";
 import { AsciiOceanBackground } from "@/lib/ascii-sharks/react";
 import { CardStack, type CardStackItem } from "@/components/ui/card-stack";
+import { MacbookPro } from "@/components/ui/macbook-pro";
 import { GithubIcon } from "@/components/icons";
 import { SSRWhaleCardModal } from "@/components/ssr-whale-card";
 import { useAppReleases } from "@/hooks/use-app-releases";
@@ -489,21 +490,23 @@ export default function ShowPage() {
                       : "PaperShare 炭黑暗夜模式首页预览",
                 })
               }
-              className="shadow-[0_28px_80px_-18px_rgba(56,189,248,0.22),0_16px_40px_-12px_rgba(99,102,241,0.18)] dark:shadow-[0_28px_80px_-18px_rgba(56,189,248,0.2),0_16px_40px_-12px_rgba(16,185,129,0.15)]"
+              className="rounded-none bg-transparent shadow-none"
             >
-              <AnimatePresence mode="wait">
-                <motion.img
-                  key={previewTheme}
-                  src={previewTheme === "light" ? homeLightImg : homeDarkImg}
-                  alt="PaperShare 平台界面预览"
-                  initial={{ opacity: 0, scale: 1.015 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.99 }}
-                  transition={{ duration: 0.28, ease: EASE_OUT }}
-                  className="w-full object-cover"
-                />
-              </AnimatePresence>
-              <div className="pointer-events-none absolute right-4 bottom-4 z-20 inline-flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1.5 text-xs font-medium text-white opacity-0 backdrop-blur transition group-hover:opacity-100">
+              <MacbookPro>
+                <AnimatePresence mode="wait">
+                  <motion.img
+                    key={previewTheme}
+                    src={previewTheme === "light" ? homeLightImg : homeDarkImg}
+                    alt="PaperShare 平台界面预览"
+                    initial={{ opacity: 0, scale: 1.015 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.99 }}
+                    transition={{ duration: 0.28, ease: EASE_OUT }}
+                    className="block w-full object-cover"
+                  />
+                </AnimatePresence>
+              </MacbookPro>
+              <div className="pointer-events-none absolute right-6 bottom-8 z-20 inline-flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1.5 text-xs font-medium text-white opacity-0 backdrop-blur transition group-hover:opacity-100">
                 <Maximize2 className="h-3.5 w-3.5" />
                 <span>点击查看大图</span>
               </div>
